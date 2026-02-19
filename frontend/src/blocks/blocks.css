@@ -19,9 +19,34 @@
   font-size: 16px;
   user-select: none;
   padding: 2px;
+  transition: opacity 0.15s;
 }
 
-.block-wrapper:hover .block-drag-handle {
+.block-add-btn {
+  position: absolute;
+  left: -44px;
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--color-text-light);
+  font-size: 18px;
+  padding: 0 2px;
+  user-select: none;
+  line-height: 1;
+  border-radius: 3px;
+  transition: opacity 0.15s;
+}
+
+.block-add-btn:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text);
+}
+
+.block-wrapper:hover .block-drag-handle,
+.block-wrapper:hover .block-add-btn {
   opacity: 1;
 }
 
@@ -39,6 +64,27 @@
   content: attr(data-placeholder);
   color: var(--color-text-light);
   pointer-events: none;
+}
+
+/* Text blocks: only show placeholder on focus */
+.block-text:empty::before {
+  content: '';
+}
+
+.block-text:empty:focus::before {
+  content: attr(data-placeholder);
+}
+
+/* Focus indicator */
+.block-wrapper:focus-within::after {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--color-accent);
+  border-radius: 1px;
 }
 
 /* Text */

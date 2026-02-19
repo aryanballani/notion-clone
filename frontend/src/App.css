@@ -69,6 +69,38 @@
   padding: 40px 24px;
 }
 
+.page-header {
+  position: relative;
+}
+
+.page-header-actions {
+  display: flex;
+  gap: 8px;
+  opacity: 0;
+  transition: opacity 0.15s;
+  margin-bottom: 8px;
+  height: 28px;
+}
+
+.page-header:hover .page-header-actions {
+  opacity: 1;
+}
+
+.page-header-action {
+  background: none;
+  border: none;
+  color: var(--color-text-light);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 3px;
+}
+
+.page-header-action:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text);
+}
+
 .page-title {
   font-size: 40px;
   font-weight: 700;
@@ -91,4 +123,11 @@
 
 .block-list {
   margin-top: 8px;
+}
+
+.empty-page-hint {
+  color: var(--color-text-light);
+  font-size: 14px;
+  text-align: center;
+  padding: 40px 0;
 }

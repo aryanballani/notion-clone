@@ -20,9 +20,10 @@ interface Props {
   onSlashMenu: (blockId: string, rect: DOMRect) => void;
   registerRef: (id: string, el: HTMLElement | null) => void;
   onMoveBlock: (id: string, direction: 'up' | 'down') => void;
+  onAddBlock: (afterId: string) => void;
 }
 
-export default function BlockRenderer({ block, blockNumber, onUpdate, onToggleCheck, onKeyDown, onSlashMenu, registerRef, onMoveBlock }: Props) {
+export default function BlockRenderer({ block, blockNumber, onUpdate, onToggleCheck, onKeyDown, onSlashMenu, registerRef, onMoveBlock, onAddBlock }: Props) {
   const shared = { block, onUpdate, onKeyDown, onSlashMenu, registerRef };
 
   const renderBlock = () => {
@@ -34,7 +35,7 @@ export default function BlockRenderer({ block, blockNumber, onUpdate, onToggleCh
       case 'todo':
         return <TodoBlock {...shared} onToggleCheck={onToggleCheck} />;
       case 'toggle':
-        return <ToggleBlock {...shared} onToggleCheck={onToggleCheck} onMoveBlock={onMoveBlock} />;
+        return <ToggleBlock {...shared} onToggleCheck={onToggleCheck} onMoveBlock={onMoveBlock} onAddBlock={onAddBlock} />;
       case 'image':
         return <ImageBlock block={block} />;
       case 'page':
@@ -54,6 +55,14 @@ export default function BlockRenderer({ block, blockNumber, onUpdate, onToggleCh
 
   return (
     <div className="block-wrapper" data-block-id={block.id}>
+      <button
+        className="block-add-btn"
+        onClick={(e) => { e.stopPropagation(); onAddBlock(block.id); }}
+        tabIndex={-1}
+        aria-label="Add block below"
+      >
+        +
+      </button>
       <div
         className="block-drag-handle"
         onMouseDown={(e) => e.preventDefault()}

@@ -22,6 +22,7 @@ interface SlashMenuState {
 export default function PageEditor({ page, onPageChange }: Props) {
   const blockRefs = useRef<Map<string, HTMLElement>>(new Map());
   const pendingFocusId = useRef<string | null>(null);
+  const pendingSlashMenuId = useRef<string | null>(null);
   const [slashMenu, setSlashMenu] = useState<SlashMenuState | null>(null);
 
   const registerRef = useCallback((id: string, el: HTMLElement | null) => {
@@ -36,6 +37,15 @@ export default function PageEditor({ page, onPageChange }: Props) {
             sel.selectAllChildren(el);
             sel.collapseToStart();
           }
+        });
+      }
+      if (pendingSlashMenuId.current === id) {
+        pendingSlashMenuId.current = null;
+        requestAnimationFrame(() => {
+          el.focus();
+          el.textContent = '/';
+          const rect = el.getBoundingClientRect();
+          setSlashMenu({ blockId: id, position: { top: rect.bottom + 4, left: rect.left } });
         });
       }
     } else {
@@ -91,8 +101,16 @@ export default function PageEditor({ page, onPageChange }: Props) {
     onPageChange({ ...page, blocks: moveBlock(page.blocks, id, direction) });
   }, [page, onPageChange]);
 
+  const handleAddBlock = useCallback((afterId: string) => {
+    const newBlock = createBlock('text', '');
+    onPageChange({
+      ...page,
+      blocks: insertBlockAfter(page.blocks, afterId, newBlock),
+    });
+    pendingSlashMenuId.current = newBlock.id;
+  }, [page, onPageChange]);
+
   const handleKeyDown = useCallback((e: React.KeyboardEvent, block: Block) => {
-    // Non-editable blocks (divider)
     if (block.type === 'divider') {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -118,7 +136,6 @@ export default function PageEditor({ page, onPageChange }: Props) {
     }
 
     if (e.key === 'Enter' && !e.shiftKey) {
-      // ``` + Enter → code block
       if (block.type === 'text') {
         const el = blockRefs.current.get(block.id);
         if (el?.textContent === '```') {
@@ -199,16 +216,24 @@ export default function PageEditor({ page, onPageChange }: Props) {
     onPageChange({ ...page, title: e.currentTarget.textContent ?? '' });
   }, [page, onPageChange]);
 
+  const isEmptyPage = page.blocks.length === 1 && page.blocks[0].content === '';
+
   return (
     <div className="main-content" onClick={() => setSlashMenu(null)}>
-      <div
-        className="page-title"
-        contentEditable
-        suppressContentEditableWarning
-        onInput={handleTitleInput}
-        data-placeholder="Untitled"
-      >
-        {page.title}
+      <div className="page-header">
+        <div className="page-header-actions">
+          <button className="page-header-action">Add icon</button>
+          <button className="page-header-action">Add cover</button>
+        </div>
+        <div
+          className="page-title"
+          contentEditable
+          suppressContentEditableWarning
+          onInput={handleTitleInput}
+          data-placeholder="Untitled"
+        >
+          {page.title}
+        </div>
       </div>
       <div className="block-list">
         {page.blocks.map((block, index) => (
@@ -222,9 +247,15 @@ export default function PageEditor({ page, onPageChange }: Props) {
             onSlashMenu={handleSlashMenu}
             registerRef={registerRef}
             onMoveBlock={handleMoveBlock}
+            onAddBlock={handleAddBlock}
           />
         ))}
       </div>
+      {isEmptyPage && (
+        <div className="empty-page-hint">
+          Press Enter to start writing, or type / for commands
+        </div>
+      )}
       {slashMenu && (
         <SlashMenu
           position={slashMenu.position}
