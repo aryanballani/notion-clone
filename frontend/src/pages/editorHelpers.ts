@@ -84,6 +84,35 @@ export function detectMarkdownShortcut(content: string): MarkdownShortcut | null
   return null;
 }
 
+export function mergeBlockContent(
+  blocks: Block[],
+  targetId: string,
+  sourceId: string,
+): { blocks: Block[]; cursorOffset: number } {
+  const target = findBlockInTree(blocks, targetId);
+  const source = findBlockInTree(blocks, sourceId);
+  if (!target || !source) return { blocks, cursorOffset: 0 };
+  const cursorOffset = target.content.length;
+  let merged = updateBlockContent(blocks, targetId, target.content + source.content);
+  merged = removeBlockFromTree(merged, sourceId);
+  return { blocks: merged, cursorOffset };
+}
+
+function findBlockInTree(blocks: Block[], id: string): Block | undefined {
+  for (const b of blocks) {
+    if (b.id === id) return b;
+    const found = findBlockInTree(b.children, id);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function removeBlockFromTree(blocks: Block[], id: string): Block[] {
+  return blocks
+    .filter((b) => b.id !== id)
+    .map((b) => ({ ...b, children: removeBlockFromTree(b.children, id) }));
+}
+
 export function getBlockNumber(siblings: Block[], index: number): number {
   let num = 1;
   for (let i = index - 1; i >= 0; i--) {

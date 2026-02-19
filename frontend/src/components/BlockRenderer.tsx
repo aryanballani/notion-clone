@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { Block } from '../types/block';
 import TextBlock from '../blocks/TextBlock';
 import HeadingBlock from '../blocks/HeadingBlock';
@@ -21,9 +22,11 @@ interface Props {
   registerRef: (id: string, el: HTMLElement | null) => void;
   onMoveBlock: (id: string, direction: 'up' | 'down') => void;
   onAddBlock: (afterId: string) => void;
+  onReorder?: (sourceId: string, targetId: string, position: 'above' | 'below') => void;
 }
 
-export default function BlockRenderer({ block, blockNumber, onUpdate, onToggleCheck, onKeyDown, onSlashMenu, registerRef, onMoveBlock, onAddBlock }: Props) {
+export default function BlockRenderer({ block, blockNumber, onUpdate, onToggleCheck, onKeyDown, onSlashMenu, registerRef, onMoveBlock, onAddBlock, onReorder }: Props) {
+  const [dropPosition, setDropPosition] = useState<'above' | 'below' | null>(null);
   const shared = { block, onUpdate, onKeyDown, onSlashMenu, registerRef };
 
   const renderBlock = () => {
@@ -53,8 +56,50 @@ export default function BlockRenderer({ block, blockNumber, onUpdate, onToggleCh
     }
   };
 
+  const handleDragStart = (e: React.DragEvent) => {
+    e.dataTransfer.setData('text/plain', block.id);
+    e.dataTransfer.effectAllowed = 'move';
+    (e.currentTarget as HTMLElement).closest('.block-wrapper')?.classList.add('dragging');
+  };
+
+  const handleDragEnd = (e: React.DragEvent) => {
+    (e.currentTarget as HTMLElement).closest('.block-wrapper')?.classList.remove('dragging');
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const rect = e.currentTarget.getBoundingClientRect();
+    const midY = rect.top + rect.height / 2;
+    setDropPosition(e.clientY < midY ? 'above' : 'below');
+  };
+
+  const handleDragLeave = () => {
+    setDropPosition(null);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setDropPosition(null);
+    const sourceId = e.dataTransfer.getData('text/plain');
+    if (sourceId && sourceId !== block.id && onReorder) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const midY = rect.top + rect.height / 2;
+      const position = e.clientY < midY ? 'above' : 'below';
+      onReorder(sourceId, block.id, position);
+    }
+  };
+
+  const dropClass = dropPosition === 'above' ? ' drop-above' : dropPosition === 'below' ? ' drop-below' : '';
+
   return (
-    <div className="block-wrapper" data-block-id={block.id}>
+    <div
+      className={`block-wrapper${dropClass}`}
+      data-block-id={block.id}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
       <button
         className="block-add-btn"
         onClick={(e) => { e.stopPropagation(); onAddBlock(block.id); }}
@@ -65,6 +110,9 @@ export default function BlockRenderer({ block, blockNumber, onUpdate, onToggleCh
       </button>
       <div
         className="block-drag-handle"
+        draggable
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
         onMouseDown={(e) => e.preventDefault()}
         onClick={(e) => e.stopPropagation()}
         role="button"
