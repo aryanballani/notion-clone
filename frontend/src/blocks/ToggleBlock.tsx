@@ -14,6 +14,15 @@ interface Props {
 export default function ToggleBlock({ block, onUpdate, onToggleCheck, onKeyDown, onSlashMenu, registerRef }: Props) {
   const [open, setOpen] = useState(block.properties.open as boolean ?? false);
 
+  const handleInput = (e: React.FormEvent<HTMLDivElement>) => {
+    const text = e.currentTarget.textContent ?? '';
+    onUpdate(block.id, text);
+    if (text === '/') {
+      const rect = e.currentTarget.getBoundingClientRect();
+      onSlashMenu(block.id, rect);
+    }
+  };
+
   return (
     <div className="block-toggle">
       <div className="block-toggle-header">
@@ -30,7 +39,7 @@ export default function ToggleBlock({ block, onUpdate, onToggleCheck, onKeyDown,
           contentEditable
           suppressContentEditableWarning
           data-block-id={block.id}
-          onInput={(e) => onUpdate(block.id, e.currentTarget.textContent ?? '')}
+          onInput={handleInput}
           onKeyDown={(e) => onKeyDown(e, block)}
           data-placeholder="Toggle"
         >

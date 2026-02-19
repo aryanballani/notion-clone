@@ -1,0 +1,45 @@
+.slash-menu {
+  position: fixed;
+  z-index: 100;
+  background: white;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  padding: 4px 0;
+  min-width: 220px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.slash-menu-header {
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--color-text-light);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.slash-menu-item {
+  padding: 6px 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.slash-menu-item:hover,
+.slash-menu-item.active {
+  background-color: var(--color-bg-hover);
+}
+
+.slash-menu-item-label {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.slash-menu-item-desc {
+  font-size: 12px;
+  color: var(--color-text-light);
+}

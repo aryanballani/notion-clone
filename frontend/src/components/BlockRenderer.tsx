@@ -17,22 +17,24 @@ interface Props {
 }
 
 export default function BlockRenderer({ block, onUpdate, onToggleCheck, onKeyDown, onSlashMenu, registerRef }: Props) {
+  const shared = { block, onUpdate, onKeyDown, onSlashMenu, registerRef };
+
   const renderBlock = () => {
     switch (block.type) {
       case 'heading':
-        return <HeadingBlock block={block} onUpdate={onUpdate} onKeyDown={onKeyDown} registerRef={registerRef} />;
+        return <HeadingBlock {...shared} />;
       case 'code':
-        return <CodeBlock block={block} onUpdate={onUpdate} onKeyDown={onKeyDown} registerRef={registerRef} />;
+        return <CodeBlock {...shared} />;
       case 'todo':
-        return <TodoBlock block={block} onUpdate={onUpdate} onToggleCheck={onToggleCheck} onKeyDown={onKeyDown} registerRef={registerRef} />;
+        return <TodoBlock {...shared} onToggleCheck={onToggleCheck} />;
       case 'toggle':
-        return <ToggleBlock block={block} onUpdate={onUpdate} onToggleCheck={onToggleCheck} onKeyDown={onKeyDown} onSlashMenu={onSlashMenu} registerRef={registerRef} />;
+        return <ToggleBlock {...shared} onToggleCheck={onToggleCheck} />;
       case 'image':
         return <ImageBlock block={block} />;
       case 'page':
         return <PageLinkBlock block={block} />;
       default:
-        return <TextBlock block={block} onUpdate={onUpdate} onKeyDown={onKeyDown} registerRef={registerRef} />;
+        return <TextBlock {...shared} />;
     }
   };
 

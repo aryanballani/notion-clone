@@ -5,11 +5,21 @@ interface Props {
   onUpdate: (id: string, content: string) => void;
   onToggleCheck: (id: string) => void;
   onKeyDown: (e: React.KeyboardEvent, block: Block) => void;
+  onSlashMenu: (blockId: string, rect: DOMRect) => void;
   registerRef: (id: string, el: HTMLElement | null) => void;
 }
 
-export default function TodoBlock({ block, onUpdate, onToggleCheck, onKeyDown, registerRef }: Props) {
+export default function TodoBlock({ block, onUpdate, onToggleCheck, onKeyDown, onSlashMenu, registerRef }: Props) {
   const checked = block.properties.checked as boolean;
+
+  const handleInput = (e: React.FormEvent<HTMLDivElement>) => {
+    const text = e.currentTarget.textContent ?? '';
+    onUpdate(block.id, text);
+    if (text === '/') {
+      const rect = e.currentTarget.getBoundingClientRect();
+      onSlashMenu(block.id, rect);
+    }
+  };
 
   return (
     <div className="block-todo">
@@ -25,7 +35,7 @@ export default function TodoBlock({ block, onUpdate, onToggleCheck, onKeyDown, r
         contentEditable
         suppressContentEditableWarning
         data-block-id={block.id}
-        onInput={(e) => onUpdate(block.id, e.currentTarget.textContent ?? '')}
+        onInput={handleInput}
         onKeyDown={(e) => onKeyDown(e, block)}
         data-placeholder="To-do"
       >
