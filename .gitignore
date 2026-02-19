@@ -1,0 +1,7 @@
+# Personal reference notes
+docs/notion-notes.md
+
+# Node / Vite
+node_modules/
+dist/
+*.local
