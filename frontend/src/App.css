@@ -124,7 +124,7 @@
   position: absolute;
   right: 0;
   top: 100%;
-  background: white;
+  background: var(--color-bg);
   border: 1px solid var(--color-border);
   border-radius: 4px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
@@ -146,7 +146,7 @@
 }
 
 .sidebar-page-menu-delete:hover {
-  background-color: #fde8e8;
+  background-color: rgba(229, 62, 62, 0.1);
   color: #e53e3e;
 }
 
@@ -234,4 +234,42 @@
   font-size: 14px;
   text-align: center;
   padding: 40px 0;
+}
+
+/* Mobile responsive */
+@media (max-width: 768px) {
+  .sidebar {
+    position: fixed;
+    left: -240px;
+    top: 0;
+    bottom: 0;
+    z-index: 300;
+    transition: left 0.2s ease;
+  }
+
+  .sidebar.mobile-open {
+    left: 0;
+  }
+
+  .main-content {
+    padding: 24px 16px;
+  }
+
+  .block-add-btn {
+    left: -28px;
+  }
+
+  .block-drag-handle {
+    left: -16px;
+  }
+}
+
+@media (max-width: 480px) {
+  .page-title {
+    font-size: 32px;
+  }
+
+  .main-content {
+    padding: 16px 12px;
+  }
 }

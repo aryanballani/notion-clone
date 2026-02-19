@@ -1,7 +1,7 @@
 .slash-menu {
   position: fixed;
   z-index: 100;
-  background: white;
+  background: var(--color-bg);
   border: 1px solid var(--color-border);
   border-radius: 6px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
