@@ -14,9 +14,13 @@ const MENU_OPTIONS: MenuOption[] = [
   { label: 'Heading 1', type: 'heading', description: 'Large heading', properties: { level: 1 } },
   { label: 'Heading 2', type: 'heading', description: 'Medium heading', properties: { level: 2 } },
   { label: 'Heading 3', type: 'heading', description: 'Small heading', properties: { level: 3 } },
-  { label: 'Code', type: 'code', description: 'Code block' },
+  { label: 'Bullet List', type: 'bullet', description: 'Simple bullet list' },
+  { label: 'Numbered List', type: 'numbered', description: 'Numbered list' },
   { label: 'To-do', type: 'todo', description: 'Checkbox item', properties: { checked: false } },
   { label: 'Toggle', type: 'toggle', description: 'Collapsible block', properties: { open: false } },
+  { label: 'Code', type: 'code', description: 'Code block' },
+  { label: 'Quote', type: 'quote', description: 'Quote block' },
+  { label: 'Divider', type: 'divider', description: 'Horizontal divider' },
 ];
 
 interface Props {

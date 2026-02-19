@@ -5,7 +5,11 @@ export type BlockType =
   | 'todo'
   | 'toggle'
   | 'image'
-  | 'page';
+  | 'page'
+  | 'bullet'
+  | 'numbered'
+  | 'quote'
+  | 'divider';
 
 export interface Block {
   id: string;

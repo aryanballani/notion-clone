@@ -6,9 +6,14 @@ import TodoBlock from '../blocks/TodoBlock';
 import ToggleBlock from '../blocks/ToggleBlock';
 import ImageBlock from '../blocks/ImageBlock';
 import PageLinkBlock from '../blocks/PageLinkBlock';
+import BulletBlock from '../blocks/BulletBlock';
+import NumberedBlock from '../blocks/NumberedBlock';
+import QuoteBlock from '../blocks/QuoteBlock';
+import DividerBlock from '../blocks/DividerBlock';
 
 interface Props {
   block: Block;
+  blockNumber?: number;
   onUpdate: (id: string, content: string) => void;
   onToggleCheck: (id: string) => void;
   onKeyDown: (e: React.KeyboardEvent, block: Block) => void;
@@ -17,7 +22,7 @@ interface Props {
   onMoveBlock: (id: string, direction: 'up' | 'down') => void;
 }
 
-export default function BlockRenderer({ block, onUpdate, onToggleCheck, onKeyDown, onSlashMenu, registerRef, onMoveBlock }: Props) {
+export default function BlockRenderer({ block, blockNumber, onUpdate, onToggleCheck, onKeyDown, onSlashMenu, registerRef, onMoveBlock }: Props) {
   const shared = { block, onUpdate, onKeyDown, onSlashMenu, registerRef };
 
   const renderBlock = () => {
@@ -34,6 +39,14 @@ export default function BlockRenderer({ block, onUpdate, onToggleCheck, onKeyDow
         return <ImageBlock block={block} />;
       case 'page':
         return <PageLinkBlock block={block} />;
+      case 'bullet':
+        return <BulletBlock {...shared} />;
+      case 'numbered':
+        return <NumberedBlock {...shared} blockNumber={blockNumber ?? 1} />;
+      case 'quote':
+        return <QuoteBlock {...shared} />;
+      case 'divider':
+        return <DividerBlock block={block} onKeyDown={onKeyDown} registerRef={registerRef} />;
       default:
         return <TextBlock {...shared} />;
     }

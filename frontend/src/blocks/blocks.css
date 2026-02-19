@@ -181,3 +181,75 @@
   font-size: 16px;
   color: var(--color-text);
 }
+
+/* Bullet */
+.block-bullet {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.block-bullet-marker {
+  font-size: 18px;
+  line-height: 1.5;
+  padding: 3px 0;
+  color: var(--color-text);
+  user-select: none;
+  flex-shrink: 0;
+  width: 20px;
+  text-align: center;
+}
+
+.block-bullet-text {
+  flex: 1;
+}
+
+/* Numbered */
+.block-numbered {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.block-numbered-marker {
+  font-size: 16px;
+  line-height: 1.5;
+  padding: 3px 0;
+  color: var(--color-text);
+  user-select: none;
+  flex-shrink: 0;
+  width: 20px;
+  text-align: right;
+}
+
+.block-numbered-text {
+  flex: 1;
+}
+
+/* Quote */
+.block-quote {
+  border-left: 3px solid var(--color-text);
+  padding-left: 14px;
+  margin: 2px 0;
+}
+
+.block-quote-text {
+  font-size: 16px;
+  color: var(--color-text);
+}
+
+/* Divider */
+.block-divider {
+  padding: 8px 0;
+  outline: none;
+}
+
+.block-divider-line {
+  border: none;
+  border-top: 1px solid var(--color-border);
+  margin: 0;
+}
+
+.block-divider:focus .block-divider-line {
+  border-top-color: var(--color-accent);
+}
