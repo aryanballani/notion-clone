@@ -11,14 +11,52 @@
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
+  transition: width 0.2s ease;
+}
+
+.sidebar-collapsed {
+  width: 48px;
+  padding: 16px 4px;
+}
+
+.sidebar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
 }
 
 .sidebar-header {
-  padding: 4px 8px 12px;
+  padding: 4px 8px;
   font-size: 14px;
   font-weight: 600;
   color: var(--color-text-light);
   letter-spacing: 0.02em;
+}
+
+.sidebar-collapse-btn {
+  background: none;
+  border: none;
+  color: var(--color-text-light);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.sidebar-collapse-btn:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text);
+}
+
+.sidebar-section-label {
+  padding: 8px 8px 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-text-light);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 .sidebar-page-list {
@@ -27,14 +65,16 @@
 }
 
 .sidebar-page-item {
+  position: relative;
   padding: 4px 8px;
   border-radius: 4px;
   cursor: pointer;
   font-size: 14px;
   color: var(--color-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: background-color 0.1s;
 }
 
 .sidebar-page-item:hover {
@@ -44,6 +84,70 @@
 .sidebar-page-item.active {
   background-color: var(--color-bg-hover);
   font-weight: 500;
+}
+
+.sidebar-page-icon {
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+.sidebar-page-title {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-page-menu-btn {
+  background: none;
+  border: none;
+  color: var(--color-text-light);
+  cursor: pointer;
+  font-size: 16px;
+  padding: 0 4px;
+  border-radius: 3px;
+  opacity: 0;
+  flex-shrink: 0;
+  transition: opacity 0.1s;
+}
+
+.sidebar-page-item:hover .sidebar-page-menu-btn {
+  opacity: 1;
+}
+
+.sidebar-page-menu-btn:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text);
+}
+
+.sidebar-page-menu {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  background: white;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  padding: 2px 0;
+  z-index: 50;
+  min-width: 100px;
+}
+
+.sidebar-page-menu-item {
+  display: block;
+  width: 100%;
+  padding: 4px 12px;
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--color-text);
+  text-align: left;
+}
+
+.sidebar-page-menu-delete:hover {
+  background-color: #fde8e8;
+  color: #e53e3e;
 }
 
 .sidebar-add-page {

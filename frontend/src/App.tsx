@@ -21,6 +21,20 @@ function App() {
     setActivePageId(newPage.id);
   };
 
+  const handleDeletePage = (id: string) => {
+    const remaining = pages.filter((p) => p.id !== id);
+    if (remaining.length === 0) {
+      const newPage = createPage();
+      setPages([newPage]);
+      setActivePageId(newPage.id);
+    } else {
+      setPages(remaining);
+      if (id === activePageId) {
+        setActivePageId(remaining[0].id);
+      }
+    }
+  };
+
   return (
     <div className="app">
       <Sidebar
@@ -28,6 +42,7 @@ function App() {
         activePageId={activePageId}
         onSelectPage={setActivePageId}
         onAddPage={handleAddPage}
+        onDeletePage={handleDeletePage}
       />
       <PageEditor
         page={activePage}
