@@ -1,0 +1,57 @@
+import { useState } from 'react';
+import type { Block } from '../types/block';
+import BlockRenderer from '../components/BlockRenderer';
+
+interface Props {
+  block: Block;
+  onUpdate: (id: string, content: string) => void;
+  onToggleCheck: (id: string) => void;
+  onKeyDown: (e: React.KeyboardEvent, block: Block) => void;
+  onSlashMenu: (blockId: string, rect: DOMRect) => void;
+  registerRef: (id: string, el: HTMLElement | null) => void;
+}
+
+export default function ToggleBlock({ block, onUpdate, onToggleCheck, onKeyDown, onSlashMenu, registerRef }: Props) {
+  const [open, setOpen] = useState(block.properties.open as boolean ?? false);
+
+  return (
+    <div className="block-toggle">
+      <div className="block-toggle-header">
+        <button
+          className={`block-toggle-arrow ${open ? 'open' : ''}`}
+          onClick={() => setOpen(!open)}
+          aria-label={open ? 'Collapse' : 'Expand'}
+        >
+          &#9654;
+        </button>
+        <div
+          ref={(el) => registerRef(block.id, el)}
+          className="block-content block-toggle-text"
+          contentEditable
+          suppressContentEditableWarning
+          data-block-id={block.id}
+          onInput={(e) => onUpdate(block.id, e.currentTarget.textContent ?? '')}
+          onKeyDown={(e) => onKeyDown(e, block)}
+          data-placeholder="Toggle"
+        >
+          {block.content}
+        </div>
+      </div>
+      {open && block.children.length > 0 && (
+        <div className="block-toggle-children">
+          {block.children.map((child) => (
+            <BlockRenderer
+              key={child.id}
+              block={child}
+              onUpdate={onUpdate}
+              onToggleCheck={onToggleCheck}
+              onKeyDown={onKeyDown}
+              onSlashMenu={onSlashMenu}
+              registerRef={registerRef}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

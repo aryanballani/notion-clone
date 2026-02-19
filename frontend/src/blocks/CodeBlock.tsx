@@ -1,0 +1,27 @@
+import type { Block } from '../types/block';
+
+interface Props {
+  block: Block;
+  onUpdate: (id: string, content: string) => void;
+  onKeyDown: (e: React.KeyboardEvent, block: Block) => void;
+  registerRef: (id: string, el: HTMLElement | null) => void;
+}
+
+export default function CodeBlock({ block, onUpdate, onKeyDown, registerRef }: Props) {
+  return (
+    <pre className="block-code">
+      <code
+        ref={(el) => registerRef(block.id, el)}
+        className="block-content"
+        contentEditable
+        suppressContentEditableWarning
+        data-block-id={block.id}
+        onInput={(e) => onUpdate(block.id, e.currentTarget.textContent ?? '')}
+        onKeyDown={(e) => onKeyDown(e, block)}
+        data-placeholder="Code..."
+      >
+        {block.content}
+      </code>
+    </pre>
+  );
+}
