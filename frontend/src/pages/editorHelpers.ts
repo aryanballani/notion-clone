@@ -92,3 +92,44 @@ export function getBlockNumber(siblings: Block[], index: number): number {
   }
   return num;
 }
+
+export function indentBlock(blocks: Block[], id: string): Block[] {
+  for (let i = 0; i < blocks.length; i++) {
+    if (blocks[i].id === id) {
+      if (i === 0) return blocks;
+      const block = blocks[i];
+      const newBlocks = [...blocks];
+      newBlocks.splice(i, 1);
+      newBlocks[i - 1] = {
+        ...newBlocks[i - 1],
+        children: [...newBlocks[i - 1].children, block],
+      };
+      return newBlocks;
+    }
+    const newChildren = indentBlock(blocks[i].children, id);
+    if (newChildren !== blocks[i].children) {
+      return blocks.map((b, idx) => idx === i ? { ...b, children: newChildren } : b);
+    }
+  }
+  return blocks;
+}
+
+export function outdentBlock(blocks: Block[], id: string): Block[] {
+  if (blocks.some((b) => b.id === id)) return blocks;
+  for (let i = 0; i < blocks.length; i++) {
+    const childIdx = blocks[i].children.findIndex((c) => c.id === id);
+    if (childIdx !== -1) {
+      const block = blocks[i].children[childIdx];
+      const newChildren = blocks[i].children.filter((_, idx) => idx !== childIdx);
+      const newBlocks = [...blocks];
+      newBlocks[i] = { ...newBlocks[i], children: newChildren };
+      newBlocks.splice(i + 1, 0, block);
+      return newBlocks;
+    }
+    const newGrandchildren = outdentBlock(blocks[i].children, id);
+    if (newGrandchildren !== blocks[i].children) {
+      return blocks.map((b, idx) => idx === i ? { ...b, children: newGrandchildren } : b);
+    }
+  }
+  return blocks;
+}
