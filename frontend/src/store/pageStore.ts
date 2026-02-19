@@ -114,18 +114,54 @@ export function moveBlock(
   return newBlocks;
 }
 
+export function reorderBlock(
+  blocks: Block[],
+  sourceId: string,
+  targetId: string,
+  position: 'above' | 'below',
+): Block[] {
+  const sourceBlock = findBlockById(blocks, sourceId);
+  if (!sourceBlock || sourceId === targetId) return blocks;
+  const withoutSource = removeBlock(blocks, sourceId);
+  return insertAtTarget(withoutSource, targetId, sourceBlock, position);
+}
+
+function insertAtTarget(
+  blocks: Block[],
+  targetId: string,
+  toInsert: Block,
+  position: 'above' | 'below',
+): Block[] {
+  const result: Block[] = [];
+  for (const block of blocks) {
+    if (block.id === targetId) {
+      if (position === 'above') {
+        result.push(toInsert, block);
+      } else {
+        result.push(block, toInsert);
+      }
+    } else {
+      result.push({
+        ...block,
+        children: insertAtTarget(block.children, targetId, toInsert, position),
+      });
+    }
+  }
+  return result;
+}
+
 // --- Mock data ---
 
 export function createMockPage(): Page {
   return {
     id: uuidv4(),
-    title: 'Welcome to Raven',
+    title: 'Welcome to Nootion',
     blocks: [
       {
-        ...createBlock('heading', 'Welcome to Raven'),
+        ...createBlock('heading', 'Welcome to Nootion'),
         properties: { level: 1 },
       },
-      createBlock('text', 'A real-time collaborative workspace built by Team Raven.'),
+      createBlock('text', 'A real-time collaborative workspace built by Team Raven for CPSC 416.'),
       {
         ...createBlock('heading', 'Features'),
         properties: { level: 2 },
@@ -142,7 +178,7 @@ export function createMockPage(): Page {
         ...createBlock('todo', 'Real-time collaboration'),
         properties: { checked: false },
       },
-      createBlock('code', 'console.log("Hello, Raven!");'),
+      createBlock('code', 'console.log("Hello, Nootion!");'),
       {
         ...createBlock('toggle', 'Click to expand'),
         children: [

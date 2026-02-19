@@ -16,7 +16,7 @@ export default function Sidebar({ pages, activePageId, onSelectPage, onAddPage, 
   return (
     <nav className={`sidebar ${collapsed ? 'sidebar-collapsed' : ''}`}>
       <div className="sidebar-top">
-        <div className="sidebar-header">{collapsed ? 'R' : 'Raven'}</div>
+        <div className="sidebar-header">{collapsed ? 'N' : 'Nootion'}</div>
         <button
           className="sidebar-collapse-btn"
           onClick={() => setCollapsed(!collapsed)}

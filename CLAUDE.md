@@ -1,4 +1,4 @@
-# Capstone Project — Team Raven
+# Capstone Project — Nootion
 
 ## Course: CPSC 416 — Distributed Systems (UBC, 2025W T2)
 
@@ -37,7 +37,7 @@ Key milestones:
 
 ## This repo
 
-This is Team Raven's shared capstone repo. All capstone development happens here.
+This is the shared capstone repo for Nootion. All capstone development happens here.
 
 Each team member also has a **personal repo** where they track individual evidence (weekly reports, AI logs, evidence ledger). This team repo is the source of truth for shared code and design.
 
@@ -62,7 +62,7 @@ Each team member also has a **personal repo** where they track individual eviden
 
 ### Team
 
-Aryan · Wendy · Paul · Yuhei
+Aryan · Wendy · Paul · Yuhei· Keisuke
 
 ### Roadmap
 
