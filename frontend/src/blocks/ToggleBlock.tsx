@@ -48,21 +48,23 @@ export default function ToggleBlock({ block, onUpdate, onToggleCheck, onKeyDown,
           {block.content}
         </div>
       </div>
-      {open && block.children.length > 0 && (
-        <div className="block-toggle-children">
-          {block.children.map((child) => (
-            <BlockRenderer
-              key={child.id}
-              block={child}
-              onUpdate={onUpdate}
-              onToggleCheck={onToggleCheck}
-              onKeyDown={onKeyDown}
-              onSlashMenu={onSlashMenu}
-              registerRef={registerRef}
-              onMoveBlock={onMoveBlock}
-              onAddBlock={onAddBlock}
-            />
-          ))}
+      {block.children.length > 0 && (
+        <div className={`block-toggle-children-grid ${open ? 'open' : ''}`}>
+          <div className="block-toggle-children-inner">
+            {block.children.map((child) => (
+              <BlockRenderer
+                key={child.id}
+                block={child}
+                onUpdate={onUpdate}
+                onToggleCheck={onToggleCheck}
+                onKeyDown={onKeyDown}
+                onSlashMenu={onSlashMenu}
+                registerRef={registerRef}
+                onMoveBlock={onMoveBlock}
+                onAddBlock={onAddBlock}
+              />
+            ))}
+          </div>
         </div>
       )}
     </div>

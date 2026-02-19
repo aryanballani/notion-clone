@@ -23,11 +23,12 @@ export default function TodoBlock({ block, onUpdate, onToggleCheck, onKeyDown, o
 
   return (
     <div className="block-todo">
-      <input
-        type="checkbox"
-        className="block-todo-checkbox"
-        checked={checked}
-        onChange={() => onToggleCheck(block.id)}
+      <div
+        className={`block-todo-checkbox ${checked ? 'checked' : ''}`}
+        onClick={() => onToggleCheck(block.id)}
+        role="checkbox"
+        aria-checked={checked}
+        tabIndex={-1}
       />
       <div
         ref={(el) => registerRef(block.id, el)}
