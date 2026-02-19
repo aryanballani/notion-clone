@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import type { Block, Page } from '../types/block';
-import { createBlock, insertBlockAfter, removeBlock } from '../store/pageStore';
+import { createBlock, insertBlockAfter, removeBlock, moveBlock } from '../store/pageStore';
 import BlockRenderer from '../components/BlockRenderer';
 import SlashMenu from '../components/SlashMenu';
 import '../blocks/blocks.css';
@@ -72,6 +72,13 @@ export default function PageEditor({ page, onPageChange }: Props) {
     });
   }, [page, onPageChange]);
 
+  const handleMoveBlock = useCallback((id: string, direction: 'up' | 'down') => {
+    onPageChange({
+      ...page,
+      blocks: moveBlock(page.blocks, id, direction),
+    });
+  }, [page, onPageChange]);
+
   const handleKeyDown = useCallback((e: React.KeyboardEvent, block: Block) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -81,6 +88,15 @@ export default function PageEditor({ page, onPageChange }: Props) {
         blocks: insertBlockAfter(page.blocks, block.id, newBlock),
       });
       focusBlock(newBlock.id);
+      return;
+    }
+
+    // Ctrl+Shift+Arrow to reorder blocks
+    if (e.ctrlKey && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      const direction = e.key === 'ArrowUp' ? 'up' : 'down';
+      handleMoveBlock(block.id, direction);
+      requestAnimationFrame(() => focusBlock(block.id));
       return;
     }
 
@@ -124,7 +140,7 @@ export default function PageEditor({ page, onPageChange }: Props) {
         if (idx < flatIds.length - 1) focusBlock(flatIds[idx + 1]);
       }
     }
-  }, [page, onPageChange, focusBlock]);
+  }, [page, onPageChange, focusBlock, handleMoveBlock]);
 
   const handleSlashMenu = useCallback((blockId: string, rect: DOMRect) => {
     setSlashMenu({
@@ -174,6 +190,7 @@ export default function PageEditor({ page, onPageChange }: Props) {
             onKeyDown={handleKeyDown}
             onSlashMenu={handleSlashMenu}
             registerRef={registerRef}
+            onMoveBlock={handleMoveBlock}
           />
         ))}
       </div>

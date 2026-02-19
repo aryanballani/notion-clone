@@ -9,9 +9,10 @@ interface Props {
   onKeyDown: (e: React.KeyboardEvent, block: Block) => void;
   onSlashMenu: (blockId: string, rect: DOMRect) => void;
   registerRef: (id: string, el: HTMLElement | null) => void;
+  onMoveBlock: (id: string, direction: 'up' | 'down') => void;
 }
 
-export default function ToggleBlock({ block, onUpdate, onToggleCheck, onKeyDown, onSlashMenu, registerRef }: Props) {
+export default function ToggleBlock({ block, onUpdate, onToggleCheck, onKeyDown, onSlashMenu, registerRef, onMoveBlock }: Props) {
   const [open, setOpen] = useState(block.properties.open as boolean ?? false);
 
   const handleInput = (e: React.FormEvent<HTMLDivElement>) => {
@@ -57,6 +58,7 @@ export default function ToggleBlock({ block, onUpdate, onToggleCheck, onKeyDown,
               onKeyDown={onKeyDown}
               onSlashMenu={onSlashMenu}
               registerRef={registerRef}
+              onMoveBlock={onMoveBlock}
             />
           ))}
         </div>
