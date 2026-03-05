@@ -25,8 +25,16 @@ export interface Page {
   blocks: Block[];
 }
 
+export interface Member {
+  id: string;
+  name: string;
+  color: string;
+  online: boolean;
+}
+
 export interface Workspace {
   id: string;
   name: string;
   pages: Page[];
+  members: Member[];
 }

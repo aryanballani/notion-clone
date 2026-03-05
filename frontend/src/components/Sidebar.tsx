@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import type { Page, Workspace } from '../types/block';
+import type { Member, Page, Workspace } from '../types/block';
 import WorkspaceSwitcher from './WorkspaceSwitcher';
+import MemberList from './MemberList';
 
 interface Props {
   pages: Page[];
@@ -14,6 +15,10 @@ interface Props {
   onCreateWorkspace: () => void;
   onRenameWorkspace: (id: string, name: string) => void;
   onDeleteWorkspace: (id: string) => void;
+  members: Member[];
+  onAddMember: (name: string) => void;
+  onRemoveMember: (id: string) => void;
+  onToggleMemberOnline: (id: string) => void;
 }
 
 export default function Sidebar({
@@ -28,6 +33,10 @@ export default function Sidebar({
   onCreateWorkspace,
   onRenameWorkspace,
   onDeleteWorkspace,
+  members,
+  onAddMember,
+  onRemoveMember,
+  onToggleMemberOnline,
 }: Props) {
   const [collapsed, setCollapsed] = useState(false);
   const [menuPageId, setMenuPageId] = useState<string | null>(null);
@@ -52,6 +61,14 @@ export default function Sidebar({
           {collapsed ? '\u00BB' : '\u00AB'}
         </button>
       </div>
+
+      <MemberList
+        members={members}
+        collapsed={collapsed}
+        onAdd={onAddMember}
+        onRemove={onRemoveMember}
+        onToggleOnline={onToggleMemberOnline}
+      />
 
       {!collapsed && <div className="sidebar-section-label">PAGES</div>}
 

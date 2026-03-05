@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import type { Page, Workspace } from './types/block';
 import { createPage } from './store/pageStore';
-import { createWorkspace, renameWorkspace, deleteWorkspace } from './store/workspaceStore';
+import { createWorkspace, renameWorkspace, deleteWorkspace, addMember, removeMember, toggleMemberOnline } from './store/workspaceStore';
 import Sidebar from './components/Sidebar';
 import PageEditor from './pages/PageEditor';
 import './App.css';
@@ -77,6 +77,33 @@ function App() {
     }
   };
 
+  const handleAddMember = (name: string) => {
+    setWorkspaces((prev) => addMember(prev, activeWorkspaceId, name));
+  };
+
+  const handleRemoveMember = (memberId: string) => {
+    setWorkspaces((prev) => removeMember(prev, activeWorkspaceId, memberId));
+  };
+
+  const handleToggleMemberOnline = (memberId: string) => {
+    setWorkspaces((prev) => toggleMemberOnline(prev, activeWorkspaceId, memberId));
+  };
+
+  // Simulated presence: randomly toggle a non-"You" member every 5s
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setWorkspaces((prev) => {
+        const ws = prev.find((w) => w.id === activeWorkspaceId);
+        if (!ws) return prev;
+        const others = ws.members.filter((m) => m.name !== 'You');
+        if (others.length === 0) return prev;
+        const target = others[Math.floor(Math.random() * others.length)];
+        return toggleMemberOnline(prev, activeWorkspaceId, target.id);
+      });
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [activeWorkspaceId]);
+
   return (
     <div className="app">
       <Sidebar
@@ -91,6 +118,10 @@ function App() {
         onCreateWorkspace={handleCreateWorkspace}
         onRenameWorkspace={handleRenameWorkspace}
         onDeleteWorkspace={handleDeleteWorkspace}
+        members={activeWorkspace.members}
+        onAddMember={handleAddMember}
+        onRemoveMember={handleRemoveMember}
+        onToggleMemberOnline={handleToggleMemberOnline}
       />
       <PageEditor
         page={activePage}
