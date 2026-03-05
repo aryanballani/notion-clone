@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import type { Page } from '../types/block';
+import type { Page, Workspace } from '../types/block';
+import WorkspaceSwitcher from './WorkspaceSwitcher';
 
 interface Props {
   pages: Page[];
@@ -7,16 +8,42 @@ interface Props {
   onSelectPage: (id: string) => void;
   onAddPage: () => void;
   onDeletePage: (id: string) => void;
+  workspaces: Workspace[];
+  activeWorkspaceId: string;
+  onSwitchWorkspace: (id: string) => void;
+  onCreateWorkspace: () => void;
+  onRenameWorkspace: (id: string, name: string) => void;
+  onDeleteWorkspace: (id: string) => void;
 }
 
-export default function Sidebar({ pages, activePageId, onSelectPage, onAddPage, onDeletePage }: Props) {
+export default function Sidebar({
+  pages,
+  activePageId,
+  onSelectPage,
+  onAddPage,
+  onDeletePage,
+  workspaces,
+  activeWorkspaceId,
+  onSwitchWorkspace,
+  onCreateWorkspace,
+  onRenameWorkspace,
+  onDeleteWorkspace,
+}: Props) {
   const [collapsed, setCollapsed] = useState(false);
   const [menuPageId, setMenuPageId] = useState<string | null>(null);
 
   return (
     <nav className={`sidebar ${collapsed ? 'sidebar-collapsed' : ''}`}>
       <div className="sidebar-top">
-        <div className="sidebar-header">{collapsed ? 'N' : 'Nootion'}</div>
+        <WorkspaceSwitcher
+          workspaces={workspaces}
+          activeWorkspaceId={activeWorkspaceId}
+          collapsed={collapsed}
+          onSwitch={onSwitchWorkspace}
+          onCreate={onCreateWorkspace}
+          onRename={onRenameWorkspace}
+          onDelete={onDeleteWorkspace}
+        />
         <button
           className="sidebar-collapse-btn"
           onClick={() => setCollapsed(!collapsed)}

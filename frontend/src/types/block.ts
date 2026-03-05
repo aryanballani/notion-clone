@@ -24,3 +24,9 @@ export interface Page {
   title: string;
   blocks: Block[];
 }
+
+export interface Workspace {
+  id: string;
+  name: string;
+  pages: Page[];
+}
