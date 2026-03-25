@@ -25,7 +25,6 @@ export default function WorkspaceSwitcher({
   const [menuId, setMenuId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
-  const dropdownRef = useRef<HTMLDivElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
 
   const activeWorkspace = workspaces.find((ws) => ws.id === activeWorkspaceId);
@@ -37,12 +36,11 @@ export default function WorkspaceSwitcher({
     }
   }, [renamingId]);
 
-  useEffect(() => {
-    if (!open) {
-      setMenuId(null);
-      setRenamingId(null);
-    }
-  }, [open]);
+  const closeDropdown = () => {
+    setOpen(false);
+    setMenuId(null);
+    setRenamingId(null);
+  };
 
   const commitRename = () => {
     if (renamingId && renameValue.trim()) {
@@ -58,10 +56,16 @@ export default function WorkspaceSwitcher({
   };
 
   return (
-    <div className="workspace-switcher" ref={dropdownRef}>
+    <div className="workspace-switcher">
       <button
         className="workspace-switcher-trigger"
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          if (open) {
+            closeDropdown();
+            return;
+          }
+          setOpen(true);
+        }}
       >
         {collapsed ? (activeWorkspace?.name[0] ?? 'W') : (activeWorkspace?.name ?? 'Workspace')}
         {!collapsed && <span className="workspace-switcher-chevron">{open ? '\u25B2' : '\u25BC'}</span>}
@@ -69,7 +73,7 @@ export default function WorkspaceSwitcher({
 
       {open && (
         <>
-          <div className="workspace-overlay" onClick={() => setOpen(false)} />
+          <div className="workspace-overlay" onClick={closeDropdown} />
           <div className="workspace-dropdown">
             <div className="workspace-dropdown-label">Workspaces</div>
             <ul className="workspace-list">
@@ -94,7 +98,7 @@ export default function WorkspaceSwitcher({
                   ) : (
                     <span
                       className="workspace-item-name"
-                      onClick={() => { onSwitch(ws.id); setOpen(false); }}
+                      onClick={() => { onSwitch(ws.id); closeDropdown(); }}
                     >
                       {ws.name}
                     </span>

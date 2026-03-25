@@ -18,7 +18,6 @@ interface Props {
   members: Member[];
   onAddMember: (name: string) => void;
   onRemoveMember: (id: string) => void;
-  onToggleMemberOnline: (id: string) => void;
 }
 
 export default function Sidebar({
@@ -36,7 +35,6 @@ export default function Sidebar({
   members,
   onAddMember,
   onRemoveMember,
-  onToggleMemberOnline,
 }: Props) {
   const [collapsed, setCollapsed] = useState(false);
   const [menuPageId, setMenuPageId] = useState<string | null>(null);
@@ -67,7 +65,6 @@ export default function Sidebar({
         collapsed={collapsed}
         onAdd={onAddMember}
         onRemove={onRemoveMember}
-        onToggleOnline={onToggleMemberOnline}
       />
 
       {!collapsed && <div className="sidebar-section-label">PAGES</div>}

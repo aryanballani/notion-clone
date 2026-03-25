@@ -17,6 +17,7 @@ interface Props {
   blockNumber?: number;
   onUpdate: (id: string, content: string) => void;
   onToggleCheck: (id: string) => void;
+  onToggleOpen: (id: string) => void;
   onKeyDown: (e: React.KeyboardEvent, block: Block) => void;
   onSlashMenu: (blockId: string, rect: DOMRect) => void;
   registerRef: (id: string, el: HTMLElement | null) => void;
@@ -25,7 +26,7 @@ interface Props {
   onReorder?: (sourceId: string, targetId: string, position: 'above' | 'below') => void;
 }
 
-export default function BlockRenderer({ block, blockNumber, onUpdate, onToggleCheck, onKeyDown, onSlashMenu, registerRef, onMoveBlock, onAddBlock, onReorder }: Props) {
+export default function BlockRenderer({ block, blockNumber, onUpdate, onToggleCheck, onToggleOpen, onKeyDown, onSlashMenu, registerRef, onMoveBlock, onAddBlock, onReorder }: Props) {
   const [dropPosition, setDropPosition] = useState<'above' | 'below' | null>(null);
   const shared = { block, onUpdate, onKeyDown, onSlashMenu, registerRef };
 
@@ -38,7 +39,7 @@ export default function BlockRenderer({ block, blockNumber, onUpdate, onToggleCh
       case 'todo':
         return <TodoBlock {...shared} onToggleCheck={onToggleCheck} />;
       case 'toggle':
-        return <ToggleBlock {...shared} onToggleCheck={onToggleCheck} onMoveBlock={onMoveBlock} onAddBlock={onAddBlock} />;
+        return <ToggleBlock {...shared} onToggleCheck={onToggleCheck} onToggleOpen={onToggleOpen} onMoveBlock={onMoveBlock} onAddBlock={onAddBlock} />;
       case 'image':
         return <ImageBlock block={block} />;
       case 'page':

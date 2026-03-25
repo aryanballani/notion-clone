@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import type { Block } from '../types/block';
 import BlockRenderer from '../components/BlockRenderer';
 
@@ -6,6 +5,7 @@ interface Props {
   block: Block;
   onUpdate: (id: string, content: string) => void;
   onToggleCheck: (id: string) => void;
+  onToggleOpen: (id: string) => void;
   onKeyDown: (e: React.KeyboardEvent, block: Block) => void;
   onSlashMenu: (blockId: string, rect: DOMRect) => void;
   registerRef: (id: string, el: HTMLElement | null) => void;
@@ -13,8 +13,8 @@ interface Props {
   onAddBlock: (afterId: string) => void;
 }
 
-export default function ToggleBlock({ block, onUpdate, onToggleCheck, onKeyDown, onSlashMenu, registerRef, onMoveBlock, onAddBlock }: Props) {
-  const [open, setOpen] = useState(block.properties.open as boolean ?? false);
+export default function ToggleBlock({ block, onUpdate, onToggleCheck, onToggleOpen, onKeyDown, onSlashMenu, registerRef, onMoveBlock, onAddBlock }: Props) {
+  const open = (block.properties.open as boolean) ?? false;
 
   const handleInput = (e: React.FormEvent<HTMLDivElement>) => {
     const text = e.currentTarget.textContent ?? '';
@@ -30,7 +30,7 @@ export default function ToggleBlock({ block, onUpdate, onToggleCheck, onKeyDown,
       <div className="block-toggle-header">
         <button
           className={`block-toggle-arrow ${open ? 'open' : ''}`}
-          onClick={() => setOpen(!open)}
+          onClick={() => onToggleOpen(block.id)}
           aria-label={open ? 'Collapse' : 'Expand'}
         >
           &#9654;
@@ -57,6 +57,7 @@ export default function ToggleBlock({ block, onUpdate, onToggleCheck, onKeyDown,
                 block={child}
                 onUpdate={onUpdate}
                 onToggleCheck={onToggleCheck}
+                onToggleOpen={onToggleOpen}
                 onKeyDown={onKeyDown}
                 onSlashMenu={onSlashMenu}
                 registerRef={registerRef}

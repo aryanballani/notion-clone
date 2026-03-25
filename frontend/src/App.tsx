@@ -1,7 +1,10 @@
-import { useState, useEffect } from 'react';
-import type { Page, Workspace } from './types/block';
+import { useState, useEffect, useCallback } from 'react';
+import { v4 as uuidv4 } from 'uuid';
+import type { Page, Workspace, Member, PageChange } from './types/block';
+import type { ServerMessage } from './types/messages';
 import { createPage } from './store/pageStore';
-import { createWorkspace, renameWorkspace, deleteWorkspace, addMember, removeMember, toggleMemberOnline } from './store/workspaceStore';
+import { createWorkspace, renameWorkspace, deleteWorkspace, addMember, removeMember } from './store/workspaceStore';
+import { ws } from './services/websocket';
 import Sidebar from './components/Sidebar';
 import PageEditor from './pages/PageEditor';
 import './App.css';
@@ -10,8 +13,9 @@ function App() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>(() => [createWorkspace('My Workspace')]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>(() => workspaces[0].id);
   const [activePageId, setActivePageId] = useState<string>(() => workspaces[0].pages[0].id);
+  const [userId] = useState(() => uuidv4());
 
-  const activeWorkspace = workspaces.find((ws) => ws.id === activeWorkspaceId) ?? workspaces[0];
+  const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? workspaces[0];
   const pages = activeWorkspace.pages;
   const activePage = pages.find((p) => p.id === activePageId) ?? pages[0];
 
@@ -25,8 +29,14 @@ function App() {
     );
   };
 
-  const handlePageChange = (updated: Page) => {
-    updateActiveWorkspacePages((p) => p.map((pg) => (pg.id === updated.id ? updated : pg)));
+  const handlePageChange = (change: PageChange) => {
+    const targetPageId = typeof change === 'function' ? activePageId : change.id;
+    updateActiveWorkspacePages((pages) =>
+      pages.map((page) => {
+        if (page.id !== targetPageId) return page;
+        return typeof change === 'function' ? change(page) : change;
+      }),
+    );
   };
 
   const handleAddPage = () => {
@@ -85,24 +95,71 @@ function App() {
     setWorkspaces((prev) => removeMember(prev, activeWorkspaceId, memberId));
   };
 
-  const handleToggleMemberOnline = (memberId: string) => {
-    setWorkspaces((prev) => toggleMemberOnline(prev, activeWorkspaceId, memberId));
-  };
+  // --- WebSocket lifecycle ---
 
-  // Simulated presence: randomly toggle a non-"You" member every 5s
+  const handleServerMessage = useCallback((msg: ServerMessage) => {
+    if (msg.type === 'init') {
+      // Replace page state with server's authoritative state
+      const initPage = msg.page;
+      const members: Member[] = msg.users.map((u) => ({
+        id: u.id,
+        name: u.id === userId ? 'You' : u.name,
+        color: u.color,
+        online: true,
+      }));
+      setWorkspaces((prev) =>
+        prev.map((w) =>
+          w.id === activeWorkspaceId
+            ? {
+                ...w,
+                pages: w.pages.map((p) => (p.id === activePageId ? initPage : p)),
+                members,
+              }
+            : w,
+        ),
+      );
+      setActivePageId(initPage.id);
+      return;
+    }
+
+    if (msg.type === 'user:join') {
+      setWorkspaces((prev) =>
+        prev.map((w) =>
+          w.id === activeWorkspaceId
+            ? {
+                ...w,
+                members: w.members.some((m) => m.id === msg.user.id)
+                  ? w.members.map((m) => (m.id === msg.user.id ? { ...m, online: true } : m))
+                  : [...w.members, { ...msg.user, online: true }],
+              }
+            : w,
+        ),
+      );
+      return;
+    }
+
+    if (msg.type === 'user:leave') {
+      setWorkspaces((prev) =>
+        prev.map((w) =>
+          w.id === activeWorkspaceId
+            ? { ...w, members: w.members.map((m) => (m.id === msg.userId ? { ...m, online: false } : m)) }
+            : w,
+        ),
+      );
+      return;
+    }
+
+    // block:* and page:title messages are handled by PageEditor
+  }, [activeWorkspaceId, activePageId, userId]);
+
   useEffect(() => {
-    const interval = setInterval(() => {
-      setWorkspaces((prev) => {
-        const ws = prev.find((w) => w.id === activeWorkspaceId);
-        if (!ws) return prev;
-        const others = ws.members.filter((m) => m.name !== 'You');
-        if (others.length === 0) return prev;
-        const target = others[Math.floor(Math.random() * others.length)];
-        return toggleMemberOnline(prev, activeWorkspaceId, target.id);
-      });
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [activeWorkspaceId]);
+    ws.connect(activeWorkspaceId, activePageId, userId);
+    const unsub = ws.onMessage(handleServerMessage);
+    return () => {
+      unsub();
+      ws.disconnect();
+    };
+  }, [activeWorkspaceId, activePageId, handleServerMessage, userId]);
 
   return (
     <div className="app">
@@ -121,11 +178,11 @@ function App() {
         members={activeWorkspace.members}
         onAddMember={handleAddMember}
         onRemoveMember={handleRemoveMember}
-        onToggleMemberOnline={handleToggleMemberOnline}
       />
       <PageEditor
         page={activePage}
         onPageChange={handlePageChange}
+        userId={userId}
       />
     </div>
   );

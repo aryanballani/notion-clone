@@ -1,7 +1,7 @@
-import { useCallback, useRef } from 'react';
-import type { Page } from '../types/block';
+import { useCallback, useEffect, useRef } from 'react';
+import type { Page, PageChange } from '../types/block';
 
-export function usePageHistory(page: Page, onPageChange: (page: Page) => void) {
+export function usePageHistory(page: Page, onPageChange: (change: PageChange) => void) {
   const undoStack = useRef<Page[]>([]);
   const redoStack = useRef<Page[]>([]);
 
@@ -27,5 +27,14 @@ export function usePageHistory(page: Page, onPageChange: (page: Page) => void) {
     return true;
   }, [page, onPageChange]);
 
-  return { save, undo, redo };
+  const reset = useCallback(() => {
+    undoStack.current = [];
+    redoStack.current = [];
+  }, []);
+
+  useEffect(() => {
+    reset();
+  }, [page.id, reset]);
+
+  return { save, undo, redo, reset };
 }

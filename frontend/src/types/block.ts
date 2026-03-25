@@ -25,6 +25,8 @@ export interface Page {
   blocks: Block[];
 }
 
+export type PageChange = Page | ((page: Page) => Page);
+
 export interface Member {
   id: string;
   name: string;

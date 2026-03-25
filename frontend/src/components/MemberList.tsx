@@ -7,10 +7,9 @@ interface Props {
   collapsed: boolean;
   onAdd: (name: string) => void;
   onRemove: (id: string) => void;
-  onToggleOnline: (id: string) => void;
 }
 
-export default function MemberList({ members, collapsed, onAdd, onRemove, onToggleOnline }: Props) {
+export default function MemberList({ members, collapsed, onAdd, onRemove }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [newName, setNewName] = useState('');
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { BlockType } from '../types/block';
 import './SlashMenu.css';
 
@@ -37,7 +37,6 @@ interface Props {
 export default function SlashMenu({ position, onSelect, onClose }: Props) {
   const [filter, setFilter] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
-  const menuRef = useRef<HTMLDivElement>(null);
 
   const filtered = MENU_OPTIONS.filter((opt) => {
     const q = filter.toLowerCase();
@@ -89,10 +88,6 @@ export default function SlashMenu({ position, onSelect, onClose }: Props) {
     return () => document.removeEventListener('keydown', handleKeyDown, true);
   }, [handleKeyDown]);
 
-  useEffect(() => {
-    setActiveIdx(0);
-  }, [filter]);
-
   if (filtered.length === 0) {
     return null;
   }
@@ -103,7 +98,6 @@ export default function SlashMenu({ position, onSelect, onClose }: Props) {
 
   return (
     <div
-      ref={menuRef}
       className="slash-menu"
       style={{ top: position.top, left: position.left }}
       onClick={(e) => e.stopPropagation()}

@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
-import type { Block, Page } from '../types/block';
+import type { Block, Page, PageChange } from '../types/block';
+import type { ClientMessage } from '../types/messages';
 import { createBlock, insertBlockAfter, removeBlock } from '../store/pageStore';
 import {
   updateBlockContent, transformBlock,
@@ -9,7 +10,7 @@ import {
 
 interface UseBlockKeyboardArgs {
   page: Page;
-  onPageChange: (page: Page) => void;
+  onPageChange: (change: PageChange) => void;
   blockRefs: React.RefObject<Map<string, HTMLElement>>;
   focusBlock: (id: string, atEnd?: boolean) => void;
   focusBlockAtOffset: (id: string, offset: number) => void;
@@ -17,6 +18,7 @@ interface UseBlockKeyboardArgs {
   saveForUndo: () => void;
   undo: () => boolean;
   redo: () => boolean;
+  send: (msg: ClientMessage) => void;
 }
 
 export function useBlockKeyboard({
@@ -29,6 +31,7 @@ export function useBlockKeyboard({
   saveForUndo,
   undo,
   redo,
+  send,
 }: UseBlockKeyboardArgs) {
   return useCallback((e: React.KeyboardEvent, block: Block) => {
     // Ctrl+Z / Ctrl+Y: Undo/Redo
@@ -41,11 +44,13 @@ export function useBlockKeyboard({
       return;
     }
 
-    // Ctrl+B / Ctrl+I / Ctrl+U: Inline formatting
+    // Inline rich-text formatting is disabled until inline marks are modeled
+    // in editor state and can survive rerenders and collaboration sync.
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey) {
-      if (e.key === 'b') { e.preventDefault(); document.execCommand('bold'); return; }
-      if (e.key === 'i') { e.preventDefault(); document.execCommand('italic'); return; }
-      if (e.key === 'u') { e.preventDefault(); document.execCommand('underline'); return; }
+      if (e.key === 'b' || e.key === 'i' || e.key === 'u') {
+        e.preventDefault();
+        return;
+      }
     }
 
     // Tab / Shift+Tab: Indent / Outdent
@@ -56,6 +61,7 @@ export function useBlockKeyboard({
         ? outdentBlock(page.blocks, block.id)
         : indentBlock(page.blocks, block.id);
       onPageChange({ ...page, blocks: newBlocks });
+      send({ type: e.shiftKey ? 'block:outdent' : 'block:indent', blockId: block.id });
       requestAnimationFrame(() => focusBlock(block.id, true));
       return;
     }
@@ -67,6 +73,7 @@ export function useBlockKeyboard({
         saveForUndo();
         const newBlock = createBlock('text', '');
         onPageChange({ ...page, blocks: insertBlockAfter(page.blocks, block.id, newBlock) });
+        send({ type: 'block:insert', afterId: block.id, block: newBlock });
         focusBlock(newBlock.id);
       } else if (e.key === 'Backspace') {
         e.preventDefault();
@@ -75,6 +82,7 @@ export function useBlockKeyboard({
         const idx = flatIds.indexOf(block.id);
         if (idx > 0) {
           onPageChange({ ...page, blocks: removeBlock(page.blocks, block.id) });
+          send({ type: 'block:delete', blockId: block.id });
           focusBlock(flatIds[idx - 1], true);
         }
       } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
@@ -97,6 +105,8 @@ export function useBlockKeyboard({
             updateBlockContent(page.blocks, block.id, ''), block.id, 'code',
           );
           onPageChange({ ...page, blocks: newBlocks });
+          send({ type: 'block:update', blockId: block.id, content: '' });
+          send({ type: 'block:transform', blockId: block.id, blockType: 'code', properties: {} });
           requestAnimationFrame(() => focusBlock(block.id));
           return;
         }
@@ -105,6 +115,7 @@ export function useBlockKeyboard({
       saveForUndo();
       const newBlock = createBlock('text', '');
       onPageChange({ ...page, blocks: insertBlockAfter(page.blocks, block.id, newBlock) });
+      send({ type: 'block:insert', afterId: block.id, block: newBlock });
       focusBlock(newBlock.id);
       return;
     }
@@ -126,6 +137,7 @@ export function useBlockKeyboard({
         const idx = flatIds.indexOf(block.id);
         if (idx > 0) {
           onPageChange({ ...page, blocks: removeBlock(page.blocks, block.id) });
+          send({ type: 'block:delete', blockId: block.id });
           focusBlock(flatIds[idx - 1], true);
         }
         return;
@@ -140,6 +152,7 @@ export function useBlockKeyboard({
           const prevId = flatIds[idx - 1];
           const { blocks: merged, cursorOffset } = mergeBlockContent(page.blocks, prevId, block.id);
           onPageChange({ ...page, blocks: merged });
+          send({ type: 'block:merge', targetId: prevId, sourceId: block.id });
           requestAnimationFrame(() => focusBlockAtOffset(prevId, cursorOffset));
         }
         return;
@@ -165,5 +178,5 @@ export function useBlockKeyboard({
         if (idx < flatIds.length - 1) focusBlock(flatIds[idx + 1]);
       }
     }
-  }, [page, onPageChange, focusBlock, focusBlockAtOffset, handleMoveBlock, saveForUndo, undo, redo, blockRefs]);
+  }, [page, onPageChange, focusBlock, focusBlockAtOffset, handleMoveBlock, saveForUndo, undo, redo, blockRefs, send]);
 }

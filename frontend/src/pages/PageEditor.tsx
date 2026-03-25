@@ -1,20 +1,23 @@
-import { useCallback, useRef, useState } from 'react';
-import type { Block, Page } from '../types/block';
-import { createBlock, insertBlockAfter, moveBlock, findBlockById, reorderBlock } from '../store/pageStore';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Block, Page, PageChange } from '../types/block';
+import type { ClientMessage, ServerMessage } from '../types/messages';
+import { createBlock, insertBlockAfter, removeBlock, moveBlock, findBlockById, findParentAndIndex, reorderBlock } from '../store/pageStore';
 import { usePageHistory } from '../store/usePageHistory';
 import { useBlockKeyboard } from './useBlockKeyboard';
+import { ws } from '../services/websocket';
 import BlockRenderer from '../components/BlockRenderer';
 import SlashMenu from '../components/SlashMenu';
-import FloatingToolbar from '../components/FloatingToolbar';
 import {
   updateBlockContent, toggleCheck, transformBlock,
   detectMarkdownShortcut, getBlockNumber,
+  indentBlock, outdentBlock, mergeBlockContent,
 } from './editorHelpers';
 import '../blocks/blocks.css';
 
 interface Props {
   page: Page;
-  onPageChange: (page: Page) => void;
+  onPageChange: (change: PageChange) => void;
+  userId: string;
 }
 
 interface SlashMenuState {
@@ -22,12 +25,48 @@ interface SlashMenuState {
   position: { top: number; left: number };
 }
 
-export default function PageEditor({ page, onPageChange }: Props) {
+export default function PageEditor({ page, onPageChange, userId }: Props) {
   const blockRefs = useRef<Map<string, HTMLElement>>(new Map());
   const pendingFocusId = useRef<string | null>(null);
   const pendingSlashMenuId = useRef<string | null>(null);
   const [slashMenu, setSlashMenu] = useState<SlashMenuState | null>(null);
-  const { save: saveForUndo, undo, redo } = usePageHistory(page, onPageChange);
+  const { save: saveForUndo, undo, redo, reset: resetHistory } = usePageHistory(page, onPageChange);
+
+  const send = useCallback((msg: ClientMessage) => ws.send(msg), []);
+
+  const applyRemoteMessage = useCallback((currentPage: Page, msg: ServerMessage): Page => {
+    switch (msg.type) {
+      case 'block:insert':
+        return { ...currentPage, blocks: insertBlockAfter(currentPage.blocks, msg.afterId, msg.block) };
+      case 'block:update':
+        return { ...currentPage, blocks: updateBlockContent(currentPage.blocks, msg.blockId, msg.content) };
+      case 'block:delete':
+        return { ...currentPage, blocks: removeBlock(currentPage.blocks, msg.blockId) };
+      case 'block:transform':
+        return {
+          ...currentPage,
+          blocks: transformBlock(currentPage.blocks, msg.blockId, msg.blockType, msg.properties),
+        };
+      case 'block:move':
+        return {
+          ...currentPage,
+          blocks: reorderBlock(currentPage.blocks, msg.blockId, msg.targetId, msg.position),
+        };
+      case 'block:indent':
+        return { ...currentPage, blocks: indentBlock(currentPage.blocks, msg.blockId) };
+      case 'block:outdent':
+        return { ...currentPage, blocks: outdentBlock(currentPage.blocks, msg.blockId) };
+      case 'block:merge':
+        return {
+          ...currentPage,
+          blocks: mergeBlockContent(currentPage.blocks, msg.targetId, msg.sourceId).blocks,
+        };
+      case 'page:title':
+        return { ...currentPage, title: msg.title };
+      default:
+        return currentPage;
+    }
+  }, []);
 
   const registerRef = useCallback((id: string, el: HTMLElement | null) => {
     if (el) {
@@ -104,27 +143,61 @@ export default function PageEditor({ page, onPageChange }: Props) {
           newBlocks = insertBlockAfter(newBlocks, id, newBlock);
           onPageChange({ ...page, blocks: newBlocks });
           focusBlock(newBlock.id);
+          send({ type: 'block:update', blockId: id, content: '' });
+          send({ type: 'block:transform', blockId: id, blockType: 'divider', properties: {} });
+          send({ type: 'block:insert', afterId: id, block: newBlock });
         } else {
           let newBlocks = updateBlockContent(page.blocks, id, shortcut.remaining);
           newBlocks = transformBlock(newBlocks, id, shortcut.type, shortcut.properties);
           onPageChange({ ...page, blocks: newBlocks });
           requestAnimationFrame(() => focusBlock(id, true));
+          send({ type: 'block:update', blockId: id, content: shortcut.remaining });
+          send({ type: 'block:transform', blockId: id, blockType: shortcut.type, properties: shortcut.properties ?? {} });
         }
         return;
       }
     }
     onPageChange({ ...page, blocks: updateBlockContent(page.blocks, id, content) });
-  }, [page, onPageChange, focusBlock, saveForUndo]);
+    send({ type: 'block:update', blockId: id, content });
+  }, [page, onPageChange, focusBlock, saveForUndo, send]);
 
   const handleToggleCheck = useCallback((id: string) => {
     saveForUndo();
-    onPageChange({ ...page, blocks: toggleCheck(page.blocks, id) });
-  }, [page, onPageChange, saveForUndo]);
+    const newBlocks = toggleCheck(page.blocks, id);
+    onPageChange({ ...page, blocks: newBlocks });
+    const updated = findBlockById(newBlocks, id);
+    if (updated) {
+      send({
+        type: 'block:transform',
+        blockId: id,
+        blockType: updated.type,
+        properties: updated.properties,
+      });
+    }
+  }, [page, onPageChange, saveForUndo, send]);
 
   const handleMoveBlock = useCallback((id: string, direction: 'up' | 'down') => {
     saveForUndo();
+    const { parent, index } = findParentAndIndex(page.blocks, id);
+    const targetIdx = direction === 'up' ? index - 1 : index + 1;
+    if (parent && targetIdx >= 0 && targetIdx < parent.length) {
+      const targetId = parent[targetIdx].id;
+      send({ type: 'block:move', blockId: id, targetId, position: direction === 'up' ? 'above' : 'below' });
+    }
     onPageChange({ ...page, blocks: moveBlock(page.blocks, id, direction) });
-  }, [page, onPageChange, saveForUndo]);
+  }, [page, onPageChange, saveForUndo, send]);
+
+  const handleToggleOpen = useCallback((id: string) => {
+    const block = findBlockById(page.blocks, id);
+    if (!block || block.type !== 'toggle') return;
+
+    const properties = {
+      ...block.properties,
+      open: !((block.properties.open as boolean) ?? false),
+    };
+    onPageChange({ ...page, blocks: transformBlock(page.blocks, id, block.type, properties) });
+    send({ type: 'block:transform', blockId: id, blockType: block.type, properties });
+  }, [page, onPageChange, send]);
 
   const handleAddBlock = useCallback((afterId: string) => {
     saveForUndo();
@@ -134,16 +207,18 @@ export default function PageEditor({ page, onPageChange }: Props) {
       blocks: insertBlockAfter(page.blocks, afterId, newBlock),
     });
     pendingSlashMenuId.current = newBlock.id;
-  }, [page, onPageChange, saveForUndo]);
+    send({ type: 'block:insert', afterId, block: newBlock });
+  }, [page, onPageChange, saveForUndo, send]);
 
   const handleReorder = useCallback((sourceId: string, targetId: string, position: 'above' | 'below') => {
     saveForUndo();
     onPageChange({ ...page, blocks: reorderBlock(page.blocks, sourceId, targetId, position) });
-  }, [page, onPageChange, saveForUndo]);
+    send({ type: 'block:move', blockId: sourceId, targetId, position });
+  }, [page, onPageChange, saveForUndo, send]);
 
   const handleKeyDown = useBlockKeyboard({
     page, onPageChange, blockRefs, focusBlock, focusBlockAtOffset,
-    handleMoveBlock, saveForUndo, undo, redo,
+    handleMoveBlock, saveForUndo, undo, redo, send,
   });
 
   const handleSlashMenu = useCallback((blockId: string, rect: DOMRect) => {
@@ -160,11 +235,14 @@ export default function PageEditor({ page, onPageChange }: Props) {
     }
     onPageChange({ ...page, blocks: transformBlock(page.blocks, blockId, type, properties) });
     requestAnimationFrame(() => focusBlock(blockId, true));
-  }, [page, onPageChange, focusBlock, saveForUndo]);
+    send({ type: 'block:transform', blockId, blockType: type, properties: properties ?? {} });
+  }, [page, onPageChange, focusBlock, saveForUndo, send]);
 
   const handleTitleInput = useCallback((e: React.FormEvent<HTMLDivElement>) => {
-    onPageChange({ ...page, title: e.currentTarget.textContent ?? '' });
-  }, [page, onPageChange]);
+    const title = e.currentTarget.textContent ?? '';
+    onPageChange({ ...page, title });
+    send({ type: 'page:title', title });
+  }, [page, onPageChange, send]);
 
   const handleTitleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -172,6 +250,15 @@ export default function PageEditor({ page, onPageChange }: Props) {
       if (page.blocks.length > 0) focusBlock(page.blocks[0].id);
     }
   }, [page.blocks, focusBlock]);
+
+  // Apply remote operations from other users
+  useEffect(() => {
+    return ws.onMessage((msg: ServerMessage) => {
+      if (!('userId' in msg) || msg.userId === userId) return;
+      resetHistory();
+      onPageChange((currentPage) => applyRemoteMessage(currentPage, msg));
+    });
+  }, [applyRemoteMessage, onPageChange, resetHistory, userId]);
 
   const isEmptyPage = page.blocks.length === 1 && page.blocks[0].content === '';
 
@@ -201,6 +288,7 @@ export default function PageEditor({ page, onPageChange }: Props) {
             blockNumber={block.type === 'numbered' ? getBlockNumber(page.blocks, index) : undefined}
             onUpdate={handleUpdate}
             onToggleCheck={handleToggleCheck}
+            onToggleOpen={handleToggleOpen}
             onKeyDown={handleKeyDown}
             onSlashMenu={handleSlashMenu}
             registerRef={registerRef}
@@ -215,7 +303,6 @@ export default function PageEditor({ page, onPageChange }: Props) {
           Press Enter to start writing, or type / for commands
         </div>
       )}
-      <FloatingToolbar />
       {slashMenu && (
         <SlashMenu
           position={slashMenu.position}
