@@ -5,3 +5,6 @@ docs/notion-notes.md
 node_modules/
 dist/
 *.local
+
+# Go backend cache
+backend/.cache/
