@@ -82,14 +82,14 @@ func (s *Store) ListPages(ctx context.Context, workspaceID string) ([]PageSummar
 func (s *Store) GetPage(ctx context.Context, workspaceID, pageID string) (model.Page, error) {
 	rows, err := s.pool.Query(ctx, `
 		WITH RECURSIVE tree AS (
-			SELECT block_id, parent_id, type, COALESCE(content, ''), properties, position
+			SELECT block_id, parent_id, type, COALESCE(content, '') AS content, properties, position
 			FROM blocks
 			WHERE workspace_id = $1
 			  AND block_id = $2
 			  AND type = 'page'
 			  AND is_deleted = FALSE
 			UNION ALL
-			SELECT b.block_id, b.parent_id, b.type, COALESCE(b.content, ''), b.properties, b.position
+			SELECT b.block_id, b.parent_id, b.type, COALESCE(b.content, '') AS content, b.properties, b.position
 			FROM blocks b
 			JOIN tree t ON b.parent_id = t.block_id
 			WHERE b.workspace_id = $1
