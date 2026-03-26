@@ -1,0 +1,217 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
+
+	"raven/backend/db"
+	"raven/backend/hub"
+	"raven/backend/model"
+)
+
+const (
+	writeWait      = 10 * time.Second
+	pongWait       = 60 * time.Second
+	pingPeriod     = (pongWait * 9) / 10
+	maxMessageSize = 1 << 20
+)
+
+type Handler struct {
+	store    *db.Store
+	hubMgr   *hub.Manager
+	upgrader websocket.Upgrader
+}
+
+func RegisterRoutes(router *gin.Engine, store *db.Store, hubMgr *hub.Manager) {
+	h := &Handler{
+		store:  store,
+		hubMgr: hubMgr,
+		upgrader: websocket.Upgrader{
+			ReadBufferSize:  1024,
+			WriteBufferSize: 1024,
+			CheckOrigin: func(r *http.Request) bool {
+				return true
+			},
+		},
+	}
+
+	v1 := router.Group("/v1")
+	v1.GET("/workspaces/:workspaceID/pages", h.listPages)
+	v1.GET("/workspaces/:workspaceID/pages/:pageID", h.getPage)
+
+	router.GET("/ws", h.serveWS)
+}
+
+func (h *Handler) listPages(c *gin.Context) {
+	pages, err := h.store.ListPages(c.Request.Context(), c.Param("workspaceID"))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"pages": pages})
+}
+
+func (h *Handler) getPage(c *gin.Context) {
+	page, err := h.store.GetPage(c.Request.Context(), c.Param("workspaceID"), c.Param("pageID"))
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "page not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"page": page})
+}
+
+func (h *Handler) serveWS(c *gin.Context) {
+	workspaceID := c.Query("workspace")
+	pageID := c.Query("page")
+	userID := c.DefaultQuery("userId", uuid.NewString())
+	if workspaceID == "" || pageID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "workspace and page are required"})
+		return
+	}
+
+	page, err := h.store.GetPage(c.Request.Context(), workspaceID, pageID)
+	if err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "page not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	conn, err := h.upgrader.Upgrade(c.Writer, c.Request, nil)
+	if err != nil {
+		log.Printf("upgrade websocket: %v", err)
+		return
+	}
+
+	pageHub := h.hubMgr.Get(pageID)
+	client := &hub.Client{
+		User: buildRemoteUser(userID),
+		Send: make(chan []byte, 256),
+	}
+
+	pageHub.Register(client)
+
+	initPayload, err := jsonMessage(model.InitMessage{
+		Type:  "init",
+		Page:  page,
+		Users: pageHub.SnapshotUsers(),
+	})
+	if err != nil {
+		_ = conn.Close()
+		pageHub.Unregister(client)
+		return
+	}
+	client.Send <- initPayload
+
+	go h.writePump(conn, client)
+
+	if err := pageHub.BroadcastJSON(client, model.UserJoinMessage{
+		Type: "user:join",
+		User: client.User,
+	}); err != nil {
+		log.Printf("broadcast join: %v", err)
+	}
+
+	h.readPump(conn, pageHub, client, workspaceID, pageID)
+}
+
+func (h *Handler) readPump(conn *websocket.Conn, pageHub *hub.Hub, client *hub.Client, workspaceID, pageID string) {
+	defer func() {
+		_ = pageHub.BroadcastJSON(client, model.UserLeaveMessage{
+			Type:   "user:leave",
+			UserID: client.User.ID,
+		})
+		pageHub.Unregister(client)
+		_ = conn.Close()
+	}()
+
+	conn.SetReadLimit(maxMessageSize)
+	_ = conn.SetReadDeadline(time.Now().Add(pongWait))
+	conn.SetPongHandler(func(string) error {
+		return conn.SetReadDeadline(time.Now().Add(pongWait))
+	})
+
+	for {
+		_, raw, err := conn.ReadMessage()
+		if err != nil {
+			break
+		}
+
+		if err := h.store.ApplyMessage(context.Background(), workspaceID, pageID, raw); err != nil {
+			log.Printf("apply ws message: %v", err)
+			continue
+		}
+
+		payload, err := model.AddUserID(raw, client.User.ID)
+		if err != nil {
+			log.Printf("augment ws message: %v", err)
+			continue
+		}
+		pageHub.Broadcast(client, payload)
+	}
+}
+
+func (h *Handler) writePump(conn *websocket.Conn, client *hub.Client) {
+	ticker := time.NewTicker(pingPeriod)
+	defer func() {
+		ticker.Stop()
+		_ = conn.Close()
+	}()
+
+	for {
+		select {
+		case payload, ok := <-client.Send:
+			_ = conn.SetWriteDeadline(time.Now().Add(writeWait))
+			if !ok {
+				_ = conn.WriteMessage(websocket.CloseMessage, []byte{})
+				return
+			}
+			if err := conn.WriteMessage(websocket.TextMessage, payload); err != nil {
+				return
+			}
+		case <-ticker.C:
+			_ = conn.SetWriteDeadline(time.Now().Add(writeWait))
+			if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+				return
+			}
+		}
+	}
+}
+
+func buildRemoteUser(userID string) model.RemoteUser {
+	colors := []string{"#e53e3e", "#dd6b20", "#38a169", "#3182ce", "#805ad5", "#d53f8c"}
+	sum := 0
+	for _, ch := range userID {
+		sum += int(ch)
+	}
+	return model.RemoteUser{
+		ID:    userID,
+		Name:  "User-" + shortID(userID),
+		Color: colors[sum%len(colors)],
+	}
+}
+
+func shortID(value string) string {
+	if len(value) <= 4 {
+		return value
+	}
+	return value[:4]
+}
+
+func jsonMessage(payload any) ([]byte, error) {
+	return json.Marshal(payload)
+}

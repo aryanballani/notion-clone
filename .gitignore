@@ -17,3 +17,5 @@ dist/
 *.swp       
 *.swo       
 *.zip      
+# Go backend cache
+backend/.cache/
