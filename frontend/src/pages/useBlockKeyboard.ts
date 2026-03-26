@@ -18,7 +18,7 @@ interface UseBlockKeyboardArgs {
   saveForUndo: () => void;
   undo: () => boolean;
   redo: () => boolean;
-  send: (msg: ClientMessage) => void;
+  sendMutation: (build: (hlc: string) => ClientMessage, keys: string[]) => void;
 }
 
 export function useBlockKeyboard({
@@ -31,7 +31,7 @@ export function useBlockKeyboard({
   saveForUndo,
   undo,
   redo,
-  send,
+  sendMutation,
 }: UseBlockKeyboardArgs) {
   return useCallback((e: React.KeyboardEvent, block: Block) => {
     // Ctrl+Z / Ctrl+Y: Undo/Redo
@@ -61,7 +61,7 @@ export function useBlockKeyboard({
         ? outdentBlock(page.blocks, block.id)
         : indentBlock(page.blocks, block.id);
       onPageChange({ ...page, blocks: newBlocks });
-      send({ type: e.shiftKey ? 'block:outdent' : 'block:indent', blockId: block.id });
+      sendMutation((hlc) => ({ type: e.shiftKey ? 'block:outdent' : 'block:indent', blockId: block.id, hlc }), [`block:${block.id}`]);
       requestAnimationFrame(() => focusBlock(block.id, true));
       return;
     }
@@ -73,7 +73,7 @@ export function useBlockKeyboard({
         saveForUndo();
         const newBlock = createBlock('text', '');
         onPageChange({ ...page, blocks: insertBlockAfter(page.blocks, block.id, newBlock) });
-        send({ type: 'block:insert', afterId: block.id, block: newBlock });
+        sendMutation((hlc) => ({ type: 'block:insert', afterId: block.id, block: newBlock, hlc }), [`block:${newBlock.id}`]);
         focusBlock(newBlock.id);
       } else if (e.key === 'Backspace') {
         e.preventDefault();
@@ -82,7 +82,7 @@ export function useBlockKeyboard({
         const idx = flatIds.indexOf(block.id);
         if (idx > 0) {
           onPageChange({ ...page, blocks: removeBlock(page.blocks, block.id) });
-          send({ type: 'block:delete', blockId: block.id });
+          sendMutation((hlc) => ({ type: 'block:delete', blockId: block.id, hlc }), [`block:${block.id}`]);
           focusBlock(flatIds[idx - 1], true);
         }
       } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
@@ -105,8 +105,8 @@ export function useBlockKeyboard({
             updateBlockContent(page.blocks, block.id, ''), block.id, 'code',
           );
           onPageChange({ ...page, blocks: newBlocks });
-          send({ type: 'block:update', blockId: block.id, content: '' });
-          send({ type: 'block:transform', blockId: block.id, blockType: 'code', properties: {} });
+          sendMutation((hlc) => ({ type: 'block:update', blockId: block.id, content: '', hlc }), [`block:${block.id}`]);
+          sendMutation((hlc) => ({ type: 'block:transform', blockId: block.id, blockType: 'code', properties: {}, hlc }), [`block:${block.id}`]);
           requestAnimationFrame(() => focusBlock(block.id));
           return;
         }
@@ -115,7 +115,7 @@ export function useBlockKeyboard({
       saveForUndo();
       const newBlock = createBlock('text', '');
       onPageChange({ ...page, blocks: insertBlockAfter(page.blocks, block.id, newBlock) });
-      send({ type: 'block:insert', afterId: block.id, block: newBlock });
+      sendMutation((hlc) => ({ type: 'block:insert', afterId: block.id, block: newBlock, hlc }), [`block:${newBlock.id}`]);
       focusBlock(newBlock.id);
       return;
     }
@@ -137,7 +137,7 @@ export function useBlockKeyboard({
         const idx = flatIds.indexOf(block.id);
         if (idx > 0) {
           onPageChange({ ...page, blocks: removeBlock(page.blocks, block.id) });
-          send({ type: 'block:delete', blockId: block.id });
+          sendMutation((hlc) => ({ type: 'block:delete', blockId: block.id, hlc }), [`block:${block.id}`]);
           focusBlock(flatIds[idx - 1], true);
         }
         return;
@@ -152,7 +152,7 @@ export function useBlockKeyboard({
           const prevId = flatIds[idx - 1];
           const { blocks: merged, cursorOffset } = mergeBlockContent(page.blocks, prevId, block.id);
           onPageChange({ ...page, blocks: merged });
-          send({ type: 'block:merge', targetId: prevId, sourceId: block.id });
+          sendMutation((hlc) => ({ type: 'block:merge', targetId: prevId, sourceId: block.id, hlc }), [`block:${prevId}`, `block:${block.id}`]);
           requestAnimationFrame(() => focusBlockAtOffset(prevId, cursorOffset));
         }
         return;
@@ -178,5 +178,5 @@ export function useBlockKeyboard({
         if (idx < flatIds.length - 1) focusBlock(flatIds[idx + 1]);
       }
     }
-  }, [page, onPageChange, focusBlock, focusBlockAtOffset, handleMoveBlock, saveForUndo, undo, redo, blockRefs, send]);
+  }, [page, onPageChange, focusBlock, focusBlockAtOffset, handleMoveBlock, saveForUndo, undo, redo, blockRefs, sendMutation]);
 }

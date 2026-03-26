@@ -152,6 +152,24 @@ func (h *Handler) readPump(conn *websocket.Conn, pageHub *hub.Hub, client *hub.C
 		}
 
 		if err := h.store.ApplyMessage(context.Background(), workspaceID, pageID, raw); err != nil {
+			if errors.Is(err, db.ErrStaleWrite) {
+				page, pageErr := h.store.GetPage(context.Background(), workspaceID, pageID)
+				if pageErr != nil {
+					log.Printf("reload page after stale write: %v", pageErr)
+					continue
+				}
+				rejectPayload, rejectErr := jsonMessage(model.RejectMessage{
+					Type:   "reject",
+					Reason: "stale_hlc",
+					Page:   page,
+				})
+				if rejectErr != nil {
+					log.Printf("marshal reject message: %v", rejectErr)
+					continue
+				}
+				client.Send <- rejectPayload
+				continue
+			}
 			log.Printf("apply ws message: %v", err)
 			continue
 		}

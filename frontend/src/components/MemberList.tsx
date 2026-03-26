@@ -5,11 +5,12 @@ import './MemberList.css';
 interface Props {
   members: Member[];
   collapsed: boolean;
+  readOnly?: boolean;
   onAdd: (name: string) => void;
   onRemove: (id: string) => void;
 }
 
-export default function MemberList({ members, collapsed, onAdd, onRemove }: Props) {
+export default function MemberList({ members, collapsed, readOnly = false, onAdd, onRemove }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [newName, setNewName] = useState('');
 
@@ -67,7 +68,7 @@ export default function MemberList({ members, collapsed, onAdd, onRemove }: Prop
                 <span className={`member-panel-status ${m.online ? 'online' : ''}`}>
                   {m.online ? 'online' : 'offline'}
                 </span>
-                {m.name !== 'You' && (
+                {!readOnly && m.name !== 'You' && (
                   <button className="member-remove-btn" onClick={() => onRemove(m.id)} title="Remove">
                     &times;
                   </button>
@@ -75,14 +76,16 @@ export default function MemberList({ members, collapsed, onAdd, onRemove }: Prop
               </li>
             ))}
           </ul>
-          <form className="member-add-form" onSubmit={handleSubmit}>
-            <input
-              className="member-add-input"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Add member..."
-            />
-          </form>
+          {!readOnly && (
+            <form className="member-add-form" onSubmit={handleSubmit}>
+              <input
+                className="member-add-input"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Add member..."
+              />
+            </form>
+          )}
         </div>
       )}
     </div>

@@ -10,12 +10,16 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"raven/backend/model"
 )
 
-var ErrNotFound = errors.New("not found")
+var (
+	ErrNotFound   = errors.New("not found")
+	ErrStaleWrite = errors.New("stale write")
+)
 
 type Store struct {
 	pool *pgxpool.Pool
@@ -56,6 +60,7 @@ func (s *Store) ListPages(ctx context.Context, workspaceID string) ([]PageSummar
 		WHERE workspace_id = $1
 		  AND type = 'page'
 		  AND parent_id IS NULL
+		  AND is_deleted = FALSE
 		ORDER BY updated_at DESC, position ASC
 	`, workspaceID)
 	if err != nil {
@@ -79,12 +84,16 @@ func (s *Store) GetPage(ctx context.Context, workspaceID, pageID string) (model.
 		WITH RECURSIVE tree AS (
 			SELECT block_id, parent_id, type, COALESCE(content, ''), properties, position
 			FROM blocks
-			WHERE workspace_id = $1 AND block_id = $2 AND type = 'page'
+			WHERE workspace_id = $1
+			  AND block_id = $2
+			  AND type = 'page'
+			  AND is_deleted = FALSE
 			UNION ALL
 			SELECT b.block_id, b.parent_id, b.type, COALESCE(b.content, ''), b.properties, b.position
 			FROM blocks b
 			JOIN tree t ON b.parent_id = t.block_id
 			WHERE b.workspace_id = $1
+			  AND b.is_deleted = FALSE
 		)
 		SELECT block_id, parent_id, type, content, properties, position
 		FROM tree
@@ -95,7 +104,6 @@ func (s *Store) GetPage(ctx context.Context, workspaceID, pageID string) (model.
 	defer rows.Close()
 
 	var records []blockRecord
-
 	for rows.Next() {
 		var record blockRecord
 		if err := rows.Scan(&record.ID, &record.ParentID, &record.Type, &record.Content, &record.Properties, &record.Position); err != nil {
@@ -161,55 +169,91 @@ func (s *Store) ApplyMessage(ctx context.Context, workspaceID, pageID string, ra
 		if err := json.Unmarshal(raw, &msg); err != nil {
 			return err
 		}
-		return s.insertBlock(ctx, workspaceID, pageID, msg)
+		hlc, err := ParseHLC(msg.HLC)
+		if err != nil {
+			return err
+		}
+		return s.insertBlock(ctx, workspaceID, pageID, msg, hlc)
 	case "block:update":
 		var msg model.BlockUpdateMessage
 		if err := json.Unmarshal(raw, &msg); err != nil {
 			return err
 		}
-		return s.updateBlock(ctx, workspaceID, pageID, msg)
+		hlc, err := ParseHLC(msg.HLC)
+		if err != nil {
+			return err
+		}
+		return s.updateBlock(ctx, workspaceID, pageID, msg, hlc)
 	case "block:delete":
 		var msg model.BlockDeleteMessage
 		if err := json.Unmarshal(raw, &msg); err != nil {
 			return err
 		}
-		return s.deleteBlock(ctx, workspaceID, pageID, msg)
+		hlc, err := ParseHLC(msg.HLC)
+		if err != nil {
+			return err
+		}
+		return s.deleteBlock(ctx, workspaceID, pageID, msg, hlc)
 	case "block:transform":
 		var msg model.BlockTransformMessage
 		if err := json.Unmarshal(raw, &msg); err != nil {
 			return err
 		}
-		return s.transformBlock(ctx, workspaceID, pageID, msg)
+		hlc, err := ParseHLC(msg.HLC)
+		if err != nil {
+			return err
+		}
+		return s.transformBlock(ctx, workspaceID, pageID, msg, hlc)
 	case "block:move":
 		var msg model.BlockMoveMessage
 		if err := json.Unmarshal(raw, &msg); err != nil {
 			return err
 		}
-		return s.moveBlock(ctx, workspaceID, pageID, msg)
+		hlc, err := ParseHLC(msg.HLC)
+		if err != nil {
+			return err
+		}
+		return s.moveBlock(ctx, workspaceID, pageID, msg, hlc)
 	case "block:indent":
 		var msg model.BlockIndentMessage
 		if err := json.Unmarshal(raw, &msg); err != nil {
 			return err
 		}
-		return s.indentBlock(ctx, workspaceID, pageID, msg)
+		hlc, err := ParseHLC(msg.HLC)
+		if err != nil {
+			return err
+		}
+		return s.indentBlock(ctx, workspaceID, pageID, msg, hlc)
 	case "block:outdent":
 		var msg model.BlockOutdentMessage
 		if err := json.Unmarshal(raw, &msg); err != nil {
 			return err
 		}
-		return s.outdentBlock(ctx, workspaceID, pageID, msg)
+		hlc, err := ParseHLC(msg.HLC)
+		if err != nil {
+			return err
+		}
+		return s.outdentBlock(ctx, workspaceID, pageID, msg, hlc)
 	case "block:merge":
 		var msg model.BlockMergeMessage
 		if err := json.Unmarshal(raw, &msg); err != nil {
 			return err
 		}
-		return s.mergeBlock(ctx, workspaceID, pageID, msg)
+		hlc, err := ParseHLC(msg.HLC)
+		if err != nil {
+			return err
+		}
+		return s.mergeBlock(ctx, workspaceID, pageID, msg, hlc)
 	case "page:title":
 		var msg model.PageTitleMessage
 		if err := json.Unmarshal(raw, &msg); err != nil {
 			return err
 		}
-		return s.updatePageTitle(ctx, workspaceID, pageID, msg)
+		hlc, err := ParseHLC(msg.HLC)
+		if err != nil {
+			return err
+		}
+		return s.updatePageTitle(ctx, workspaceID, pageID, msg, hlc)
 	case "presence:cursor", "presence:selection":
 		return nil
 	default:
@@ -217,7 +261,7 @@ func (s *Store) ApplyMessage(ctx context.Context, workspaceID, pageID string, ra
 	}
 }
 
-func (s *Store) insertBlock(ctx context.Context, workspaceID, pageID string, msg model.BlockInsertMessage) error {
+func (s *Store) insertBlock(ctx context.Context, workspaceID, pageID string, msg model.BlockInsertMessage, hlc HLC) error {
 	if err := s.ensureBlockInPage(ctx, workspaceID, pageID, msg.After); err != nil {
 		return err
 	}
@@ -238,49 +282,90 @@ func (s *Store) insertBlock(ctx context.Context, workspaceID, pageID string, msg
 	}
 	defer tx.Rollback(ctx)
 
-	if err := s.insertBlockRecursive(ctx, tx, workspaceID, after.ParentID, position, msg.Block); err != nil {
+	if err := s.insertBlockRecursive(ctx, tx, workspaceID, after.ParentID, position, msg.Block, hlc); err != nil {
+		if isUniqueViolation(err) {
+			return ErrStaleWrite
+		}
 		return err
 	}
 
 	return tx.Commit(ctx)
 }
 
-func (s *Store) updateBlock(ctx context.Context, workspaceID, pageID string, msg model.BlockUpdateMessage) error {
+func (s *Store) updateBlock(ctx context.Context, workspaceID, pageID string, msg model.BlockUpdateMessage, hlc HLC) error {
 	if err := s.ensureBlockInPage(ctx, workspaceID, pageID, msg.BlockID); err != nil {
 		return err
 	}
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE blocks
-		SET content = $2, hlc_token = $3, updated_at = NOW()
-		WHERE workspace_id = $1 AND block_id = $4 AND hlc_token < $3
-	`, workspaceID, msg.Content, nextHLCToken(), msg.BlockID)
+		SET content = $2, hlc_token = $3, hlc_node = $4, updated_at = NOW()
+		WHERE workspace_id = $1
+		  AND block_id = $5
+		  AND is_deleted = FALSE
+		  AND (hlc_token < $3 OR (hlc_token = $3 AND hlc_node < $4))
+	`, workspaceID, msg.Content, hlc.Token, hlc.NodeID, msg.BlockID)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrNotFound
+		return ErrStaleWrite
 	}
 	return nil
 }
 
-func (s *Store) deleteBlock(ctx context.Context, workspaceID, pageID string, msg model.BlockDeleteMessage) error {
+func (s *Store) deleteBlock(ctx context.Context, workspaceID, pageID string, msg model.BlockDeleteMessage, hlc HLC) error {
 	if err := s.ensureBlockInPage(ctx, workspaceID, pageID, msg.BlockID); err != nil {
 		return err
 	}
-	tag, err := s.pool.Exec(ctx, `
-		DELETE FROM blocks
-		WHERE workspace_id = $1 AND block_id = $2 AND block_id <> $3
-	`, workspaceID, msg.BlockID, pageID)
+	if msg.BlockID == pageID {
+		return ErrStaleWrite
+	}
+
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	tag, err := tx.Exec(ctx, `
+		UPDATE blocks
+		SET is_deleted = TRUE, hlc_token = $3, hlc_node = $4, updated_at = NOW()
+		WHERE workspace_id = $1
+		  AND block_id = $2
+		  AND is_deleted = FALSE
+		  AND (hlc_token < $3 OR (hlc_token = $3 AND hlc_node < $4))
+	`, workspaceID, msg.BlockID, hlc.Token, hlc.NodeID)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrNotFound
+		return ErrStaleWrite
 	}
-	return nil
+
+	if _, err := tx.Exec(ctx, `
+		WITH RECURSIVE descendants AS (
+			SELECT block_id
+			FROM blocks
+			WHERE workspace_id = $1 AND block_id = $2
+			UNION ALL
+			SELECT b.block_id
+			FROM blocks b
+			JOIN descendants d ON b.parent_id = d.block_id
+			WHERE b.workspace_id = $1
+		)
+		UPDATE blocks
+		SET is_deleted = TRUE, hlc_token = $3, hlc_node = $4, updated_at = NOW()
+		WHERE workspace_id = $1
+		  AND block_id IN (SELECT block_id FROM descendants)
+		  AND block_id <> $5
+	`, workspaceID, msg.BlockID, hlc.Token, hlc.NodeID, pageID); err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
 }
 
-func (s *Store) transformBlock(ctx context.Context, workspaceID, pageID string, msg model.BlockTransformMessage) error {
+func (s *Store) transformBlock(ctx context.Context, workspaceID, pageID string, msg model.BlockTransformMessage, hlc HLC) error {
 	if err := s.ensureBlockInPage(ctx, workspaceID, pageID, msg.BlockID); err != nil {
 		return err
 	}
@@ -290,19 +375,22 @@ func (s *Store) transformBlock(ctx context.Context, workspaceID, pageID string, 
 	}
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE blocks
-		SET type = $2, properties = $3::jsonb, hlc_token = $4, updated_at = NOW()
-		WHERE workspace_id = $1 AND block_id = $5 AND hlc_token < $4
-	`, workspaceID, msg.BlockType, properties, nextHLCToken(), msg.BlockID)
+		SET type = $2, properties = $3::jsonb, hlc_token = $4, hlc_node = $5, updated_at = NOW()
+		WHERE workspace_id = $1
+		  AND block_id = $6
+		  AND is_deleted = FALSE
+		  AND (hlc_token < $4 OR (hlc_token = $4 AND hlc_node < $5))
+	`, workspaceID, msg.BlockType, properties, hlc.Token, hlc.NodeID, msg.BlockID)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrNotFound
+		return ErrStaleWrite
 	}
 	return nil
 }
 
-func (s *Store) moveBlock(ctx context.Context, workspaceID, pageID string, msg model.BlockMoveMessage) error {
+func (s *Store) moveBlock(ctx context.Context, workspaceID, pageID string, msg model.BlockMoveMessage, hlc HLC) error {
 	if err := s.ensureBlockInPage(ctx, workspaceID, pageID, msg.BlockID); err != nil {
 		return err
 	}
@@ -342,19 +430,22 @@ func (s *Store) moveBlock(ctx context.Context, workspaceID, pageID string, msg m
 
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE blocks
-		SET parent_id = $2, position = $3, hlc_token = $4, updated_at = NOW()
-		WHERE workspace_id = $1 AND block_id = $5 AND hlc_token < $4
-	`, workspaceID, nullableString(target.ParentID), midpointPtr(prev, next), nextHLCToken(), msg.BlockID)
+		SET parent_id = $2, position = $3, hlc_token = $4, hlc_node = $5, updated_at = NOW()
+		WHERE workspace_id = $1
+		  AND block_id = $6
+		  AND is_deleted = FALSE
+		  AND (hlc_token < $4 OR (hlc_token = $4 AND hlc_node < $5))
+	`, workspaceID, nullableString(target.ParentID), midpointPtr(prev, next), hlc.Token, hlc.NodeID, msg.BlockID)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrNotFound
+		return ErrStaleWrite
 	}
 	return nil
 }
 
-func (s *Store) indentBlock(ctx context.Context, workspaceID, pageID string, msg model.BlockIndentMessage) error {
+func (s *Store) indentBlock(ctx context.Context, workspaceID, pageID string, msg model.BlockIndentMessage, hlc HLC) error {
 	if err := s.ensureBlockInPage(ctx, workspaceID, pageID, msg.BlockID); err != nil {
 		return err
 	}
@@ -375,19 +466,22 @@ func (s *Store) indentBlock(ctx context.Context, workspaceID, pageID string, msg
 	}
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE blocks
-		SET parent_id = $2, position = $3, hlc_token = $4, updated_at = NOW()
-		WHERE workspace_id = $1 AND block_id = $5 AND hlc_token < $4
-	`, workspaceID, prevSibling.ID, position, nextHLCToken(), msg.BlockID)
+		SET parent_id = $2, position = $3, hlc_token = $4, hlc_node = $5, updated_at = NOW()
+		WHERE workspace_id = $1
+		  AND block_id = $6
+		  AND is_deleted = FALSE
+		  AND (hlc_token < $4 OR (hlc_token = $4 AND hlc_node < $5))
+	`, workspaceID, prevSibling.ID, position, hlc.Token, hlc.NodeID, msg.BlockID)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrNotFound
+		return ErrStaleWrite
 	}
 	return nil
 }
 
-func (s *Store) outdentBlock(ctx context.Context, workspaceID, pageID string, msg model.BlockOutdentMessage) error {
+func (s *Store) outdentBlock(ctx context.Context, workspaceID, pageID string, msg model.BlockOutdentMessage, hlc HLC) error {
 	if err := s.ensureBlockInPage(ctx, workspaceID, pageID, msg.BlockID); err != nil {
 		return err
 	}
@@ -408,19 +502,22 @@ func (s *Store) outdentBlock(ctx context.Context, workspaceID, pageID string, ms
 	}
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE blocks
-		SET parent_id = $2, position = $3, hlc_token = $4, updated_at = NOW()
-		WHERE workspace_id = $1 AND block_id = $5 AND hlc_token < $4
-	`, workspaceID, nullableString(parent.ParentID), midpoint(parent.Position, nextPos), nextHLCToken(), msg.BlockID)
+		SET parent_id = $2, position = $3, hlc_token = $4, hlc_node = $5, updated_at = NOW()
+		WHERE workspace_id = $1
+		  AND block_id = $6
+		  AND is_deleted = FALSE
+		  AND (hlc_token < $4 OR (hlc_token = $4 AND hlc_node < $5))
+	`, workspaceID, nullableString(parent.ParentID), midpoint(parent.Position, nextPos), hlc.Token, hlc.NodeID, msg.BlockID)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrNotFound
+		return ErrStaleWrite
 	}
 	return nil
 }
 
-func (s *Store) mergeBlock(ctx context.Context, workspaceID, pageID string, msg model.BlockMergeMessage) error {
+func (s *Store) mergeBlock(ctx context.Context, workspaceID, pageID string, msg model.BlockMergeMessage, hlc HLC) error {
 	if err := s.ensureBlockInPage(ctx, workspaceID, pageID, msg.TargetID); err != nil {
 		return err
 	}
@@ -443,54 +540,79 @@ func (s *Store) mergeBlock(ctx context.Context, workspaceID, pageID string, msg 
 	}
 	defer tx.Rollback(ctx)
 
-	token := nextHLCToken()
-	if _, err := tx.Exec(ctx, `
+	tag, err := tx.Exec(ctx, `
 		UPDATE blocks
-		SET content = $2, hlc_token = $3, updated_at = NOW()
-		WHERE workspace_id = $1 AND block_id = $4 AND hlc_token < $3
-	`, workspaceID, target.Content+source.Content, token, msg.TargetID); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `
-		DELETE FROM blocks
-		WHERE workspace_id = $1 AND block_id = $2 AND block_id <> $3
-	`, workspaceID, msg.SourceID, pageID); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
-}
-
-func (s *Store) updatePageTitle(ctx context.Context, workspaceID, pageID string, msg model.PageTitleMessage) error {
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE blocks
-		SET content = $2, hlc_token = $3, updated_at = NOW()
-		WHERE workspace_id = $1 AND block_id = $4 AND type = 'page' AND hlc_token < $3
-	`, workspaceID, msg.Title, nextHLCToken(), pageID)
+		SET content = $2, hlc_token = $3, hlc_node = $4, updated_at = NOW()
+		WHERE workspace_id = $1
+		  AND block_id = $5
+		  AND is_deleted = FALSE
+		  AND (hlc_token < $3 OR (hlc_token = $3 AND hlc_node < $4))
+	`, workspaceID, target.Content+source.Content, hlc.Token, hlc.NodeID, msg.TargetID)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrNotFound
+		return ErrStaleWrite
+	}
+
+	if _, err := tx.Exec(ctx, `
+		WITH RECURSIVE descendants AS (
+			SELECT block_id
+			FROM blocks
+			WHERE workspace_id = $1 AND block_id = $2
+			UNION ALL
+			SELECT b.block_id
+			FROM blocks b
+			JOIN descendants d ON b.parent_id = d.block_id
+			WHERE b.workspace_id = $1
+		)
+		UPDATE blocks
+		SET is_deleted = TRUE, hlc_token = $3, hlc_node = $4, updated_at = NOW()
+		WHERE workspace_id = $1
+		  AND block_id IN (SELECT block_id FROM descendants)
+		  AND block_id <> $5
+	`, workspaceID, msg.SourceID, hlc.Token, hlc.NodeID, pageID); err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
+}
+
+func (s *Store) updatePageTitle(ctx context.Context, workspaceID, pageID string, msg model.PageTitleMessage, hlc HLC) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE blocks
+		SET content = $2, hlc_token = $3, hlc_node = $4, updated_at = NOW()
+		WHERE workspace_id = $1
+		  AND block_id = $5
+		  AND type = 'page'
+		  AND is_deleted = FALSE
+		  AND (hlc_token < $3 OR (hlc_token = $3 AND hlc_node < $4))
+	`, workspaceID, msg.Title, hlc.Token, hlc.NodeID, pageID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrStaleWrite
 	}
 	return nil
 }
 
-func (s *Store) insertBlockRecursive(ctx context.Context, tx pgx.Tx, workspaceID string, parentID *string, position float64, block model.Block) error {
+func (s *Store) insertBlockRecursive(ctx context.Context, tx pgx.Tx, workspaceID string, parentID *string, position float64, block model.Block, hlc HLC) error {
 	properties, err := json.Marshal(block.Properties)
 	if err != nil {
 		return err
 	}
 
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO blocks (block_id, workspace_id, parent_id, type, content, properties, position, hlc_token)
-		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)
-	`, block.ID, workspaceID, nullableString(parentID), block.Type, block.Content, properties, position, nextHLCToken()); err != nil {
+		INSERT INTO blocks (block_id, workspace_id, parent_id, type, content, properties, position, hlc_token, hlc_node, is_deleted)
+		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, FALSE)
+	`, block.ID, workspaceID, nullableString(parentID), block.Type, block.Content, properties, position, hlc.Token, hlc.NodeID); err != nil {
 		return err
 	}
 
 	for index, child := range block.Children {
 		childPosition := float64(index+1) * 1024
-		if err := s.insertBlockRecursive(ctx, tx, workspaceID, &block.ID, childPosition, child); err != nil {
+		if err := s.insertBlockRecursive(ctx, tx, workspaceID, &block.ID, childPosition, child, hlc); err != nil {
 			return err
 		}
 	}
@@ -502,7 +624,9 @@ func (s *Store) getBlockRecord(ctx context.Context, workspaceID, blockID string)
 	err := s.pool.QueryRow(ctx, `
 		SELECT block_id, parent_id, type, COALESCE(content, ''), properties, position
 		FROM blocks
-		WHERE workspace_id = $1 AND block_id = $2
+		WHERE workspace_id = $1
+		  AND block_id = $2
+		  AND is_deleted = FALSE
 	`, workspaceID, blockID).Scan(
 		&record.ID,
 		&record.ParentID,
@@ -523,12 +647,15 @@ func (s *Store) ensureBlockInPage(ctx context.Context, workspaceID, pageID, bloc
 		WITH RECURSIVE ancestors AS (
 			SELECT block_id, parent_id
 			FROM blocks
-			WHERE workspace_id = $1 AND block_id = $2
+			WHERE workspace_id = $1
+			  AND block_id = $2
+			  AND is_deleted = FALSE
 			UNION ALL
 			SELECT b.block_id, b.parent_id
 			FROM blocks b
 			JOIN ancestors a ON a.parent_id = b.block_id
 			WHERE b.workspace_id = $1
+			  AND b.is_deleted = FALSE
 		)
 		SELECT EXISTS(SELECT 1 FROM ancestors WHERE block_id = $3)
 	`, workspaceID, blockID, pageID).Scan(&ok)
@@ -547,12 +674,15 @@ func (s *Store) ensureNotDescendant(ctx context.Context, workspaceID, blockID, t
 		WITH RECURSIVE ancestors AS (
 			SELECT block_id, parent_id
 			FROM blocks
-			WHERE workspace_id = $1 AND block_id = $2
+			WHERE workspace_id = $1
+			  AND block_id = $2
+			  AND is_deleted = FALSE
 			UNION ALL
 			SELECT b.block_id, b.parent_id
 			FROM blocks b
 			JOIN ancestors a ON a.parent_id = b.block_id
 			WHERE b.workspace_id = $1
+			  AND b.is_deleted = FALSE
 		)
 		SELECT EXISTS(SELECT 1 FROM ancestors WHERE block_id = $3)
 	`, workspaceID, targetID, blockID).Scan(&isDescendant)
@@ -573,6 +703,7 @@ func (s *Store) getPreviousSibling(ctx context.Context, workspaceID string, pare
 		WHERE workspace_id = $1
 		  AND parent_id IS NOT DISTINCT FROM $2
 		  AND position < $3
+		  AND is_deleted = FALSE
 		ORDER BY position DESC
 		LIMIT 1
 	`, workspaceID, nullableString(parentID), position).Scan(
@@ -597,6 +728,7 @@ func (s *Store) getPreviousSiblingPosition(ctx context.Context, workspaceID stri
 		WHERE workspace_id = $1
 		  AND parent_id IS NOT DISTINCT FROM $2
 		  AND position < $3
+		  AND is_deleted = FALSE
 		  AND ($4::uuid IS NULL OR block_id <> $4::uuid)
 		ORDER BY position DESC
 		LIMIT 1
@@ -618,6 +750,7 @@ func (s *Store) getNextSiblingPosition(ctx context.Context, workspaceID string, 
 		WHERE workspace_id = $1
 		  AND parent_id IS NOT DISTINCT FROM $2
 		  AND position > $3
+		  AND is_deleted = FALSE
 		  AND ($4::uuid IS NULL OR block_id <> $4::uuid)
 		ORDER BY position ASC
 		LIMIT 1
@@ -636,7 +769,9 @@ func (s *Store) getAppendPosition(ctx context.Context, workspaceID string, paren
 	err := s.pool.QueryRow(ctx, `
 		SELECT position
 		FROM blocks
-		WHERE workspace_id = $1 AND parent_id IS NOT DISTINCT FROM $2
+		WHERE workspace_id = $1
+		  AND parent_id IS NOT DISTINCT FROM $2
+		  AND is_deleted = FALSE
 		ORDER BY position DESC
 		LIMIT 1
 	`, workspaceID, nullableString(parentID)).Scan(&last)
@@ -695,6 +830,7 @@ func nullableString(value *string) any {
 	return *value
 }
 
-func nextHLCToken() int64 {
-	return time.Now().UnixNano()
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }

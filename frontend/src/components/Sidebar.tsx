@@ -6,6 +6,7 @@ import MemberList from './MemberList';
 interface Props {
   pages: Page[];
   activePageId: string;
+  readOnly?: boolean;
   onSelectPage: (id: string) => void;
   onAddPage: () => void;
   onDeletePage: (id: string) => void;
@@ -23,6 +24,7 @@ interface Props {
 export default function Sidebar({
   pages,
   activePageId,
+  readOnly = false,
   onSelectPage,
   onAddPage,
   onDeletePage,
@@ -46,6 +48,7 @@ export default function Sidebar({
           workspaces={workspaces}
           activeWorkspaceId={activeWorkspaceId}
           collapsed={collapsed}
+          readOnly={readOnly}
           onSwitch={onSwitchWorkspace}
           onCreate={onCreateWorkspace}
           onRename={onRenameWorkspace}
@@ -63,6 +66,7 @@ export default function Sidebar({
       <MemberList
         members={members}
         collapsed={collapsed}
+        readOnly={readOnly}
         onAdd={onAddMember}
         onRemove={onRemoveMember}
       />
@@ -92,7 +96,7 @@ export default function Sidebar({
                 </button>
               </>
             )}
-            {menuPageId === page.id && (
+            {!readOnly && menuPageId === page.id && (
               <div className="sidebar-page-menu" onClick={(e) => e.stopPropagation()}>
                 <button
                   className="sidebar-page-menu-item sidebar-page-menu-delete"
@@ -109,9 +113,11 @@ export default function Sidebar({
         ))}
       </ul>
 
-      <button className="sidebar-add-page" onClick={onAddPage}>
-        {collapsed ? '+' : '+ Add page'}
-      </button>
+      {!readOnly && (
+        <button className="sidebar-add-page" onClick={onAddPage}>
+          {collapsed ? '+' : '+ Add page'}
+        </button>
+      )}
     </nav>
   );
 }

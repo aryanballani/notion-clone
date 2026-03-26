@@ -5,6 +5,7 @@ import { createBlock, insertBlockAfter, removeBlock, moveBlock, findBlockById, f
 import { usePageHistory } from '../store/usePageHistory';
 import { useBlockKeyboard } from './useBlockKeyboard';
 import { ws } from '../services/websocket';
+import { compareHLC, createHLCGenerator } from '../services/hlc';
 import BlockRenderer from '../components/BlockRenderer';
 import SlashMenu from '../components/SlashMenu';
 import {
@@ -29,10 +30,38 @@ export default function PageEditor({ page, onPageChange, userId }: Props) {
   const blockRefs = useRef<Map<string, HTMLElement>>(new Map());
   const pendingFocusId = useRef<string | null>(null);
   const pendingSlashMenuId = useRef<string | null>(null);
+  const hlcGeneratorRef = useRef(createHLCGenerator(userId));
+  const lastAppliedRef = useRef<Map<string, string>>(new Map());
   const [slashMenu, setSlashMenu] = useState<SlashMenuState | null>(null);
   const { save: saveForUndo, undo, redo, reset: resetHistory } = usePageHistory(page, onPageChange);
 
   const send = useCallback((msg: ClientMessage) => ws.send(msg), []);
+
+  const rememberHLC = useCallback((keys: string[], hlc: string) => {
+    for (const key of keys) {
+      lastAppliedRef.current.set(key, hlc);
+    }
+  }, []);
+
+  const shouldApplyMutation = useCallback((keys: string[], hlc: string) => {
+    if (keys.length === 0) {
+      return true;
+    }
+
+    return keys.every((key) => {
+      const previous = lastAppliedRef.current.get(key);
+      return !previous || compareHLC(previous, hlc) < 0;
+    });
+  }, []);
+
+  const sendMutation = useCallback((
+    build: (hlc: string) => ClientMessage,
+    keys: string[],
+  ) => {
+    const hlc = hlcGeneratorRef.current.next();
+    rememberHLC(keys, hlc);
+    send(build(hlc));
+  }, [rememberHLC, send]);
 
   const applyRemoteMessage = useCallback((currentPage: Page, msg: ServerMessage): Page => {
     switch (msg.type) {
@@ -63,6 +92,8 @@ export default function PageEditor({ page, onPageChange, userId }: Props) {
         };
       case 'page:title':
         return { ...currentPage, title: msg.title };
+      case 'reject':
+        return msg.page;
       default:
         return currentPage;
     }
@@ -143,23 +174,23 @@ export default function PageEditor({ page, onPageChange, userId }: Props) {
           newBlocks = insertBlockAfter(newBlocks, id, newBlock);
           onPageChange({ ...page, blocks: newBlocks });
           focusBlock(newBlock.id);
-          send({ type: 'block:update', blockId: id, content: '' });
-          send({ type: 'block:transform', blockId: id, blockType: 'divider', properties: {} });
-          send({ type: 'block:insert', afterId: id, block: newBlock });
+          sendMutation((hlc) => ({ type: 'block:update', blockId: id, content: '', hlc }), [`block:${id}`]);
+          sendMutation((hlc) => ({ type: 'block:transform', blockId: id, blockType: 'divider', properties: {}, hlc }), [`block:${id}`]);
+          sendMutation((hlc) => ({ type: 'block:insert', afterId: id, block: newBlock, hlc }), [`block:${newBlock.id}`]);
         } else {
           let newBlocks = updateBlockContent(page.blocks, id, shortcut.remaining);
           newBlocks = transformBlock(newBlocks, id, shortcut.type, shortcut.properties);
           onPageChange({ ...page, blocks: newBlocks });
           requestAnimationFrame(() => focusBlock(id, true));
-          send({ type: 'block:update', blockId: id, content: shortcut.remaining });
-          send({ type: 'block:transform', blockId: id, blockType: shortcut.type, properties: shortcut.properties ?? {} });
+          sendMutation((hlc) => ({ type: 'block:update', blockId: id, content: shortcut.remaining, hlc }), [`block:${id}`]);
+          sendMutation((hlc) => ({ type: 'block:transform', blockId: id, blockType: shortcut.type, properties: shortcut.properties ?? {}, hlc }), [`block:${id}`]);
         }
         return;
       }
     }
     onPageChange({ ...page, blocks: updateBlockContent(page.blocks, id, content) });
-    send({ type: 'block:update', blockId: id, content });
-  }, [page, onPageChange, focusBlock, saveForUndo, send]);
+    sendMutation((hlc) => ({ type: 'block:update', blockId: id, content, hlc }), [`block:${id}`]);
+  }, [page, onPageChange, focusBlock, saveForUndo, sendMutation]);
 
   const handleToggleCheck = useCallback((id: string) => {
     saveForUndo();
@@ -167,14 +198,15 @@ export default function PageEditor({ page, onPageChange, userId }: Props) {
     onPageChange({ ...page, blocks: newBlocks });
     const updated = findBlockById(newBlocks, id);
     if (updated) {
-      send({
+      sendMutation((hlc) => ({
         type: 'block:transform',
         blockId: id,
         blockType: updated.type,
         properties: updated.properties,
-      });
+        hlc,
+      }), [`block:${id}`]);
     }
-  }, [page, onPageChange, saveForUndo, send]);
+  }, [page, onPageChange, saveForUndo, sendMutation]);
 
   const handleMoveBlock = useCallback((id: string, direction: 'up' | 'down') => {
     saveForUndo();
@@ -182,10 +214,16 @@ export default function PageEditor({ page, onPageChange, userId }: Props) {
     const targetIdx = direction === 'up' ? index - 1 : index + 1;
     if (parent && targetIdx >= 0 && targetIdx < parent.length) {
       const targetId = parent[targetIdx].id;
-      send({ type: 'block:move', blockId: id, targetId, position: direction === 'up' ? 'above' : 'below' });
+      sendMutation((hlc) => ({
+        type: 'block:move',
+        blockId: id,
+        targetId,
+        position: direction === 'up' ? 'above' : 'below',
+        hlc,
+      }), [`block:${id}`]);
     }
     onPageChange({ ...page, blocks: moveBlock(page.blocks, id, direction) });
-  }, [page, onPageChange, saveForUndo, send]);
+  }, [page, onPageChange, saveForUndo, sendMutation]);
 
   const handleToggleOpen = useCallback((id: string) => {
     const block = findBlockById(page.blocks, id);
@@ -196,8 +234,8 @@ export default function PageEditor({ page, onPageChange, userId }: Props) {
       open: !((block.properties.open as boolean) ?? false),
     };
     onPageChange({ ...page, blocks: transformBlock(page.blocks, id, block.type, properties) });
-    send({ type: 'block:transform', blockId: id, blockType: block.type, properties });
-  }, [page, onPageChange, send]);
+    sendMutation((hlc) => ({ type: 'block:transform', blockId: id, blockType: block.type, properties, hlc }), [`block:${id}`]);
+  }, [page, onPageChange, sendMutation]);
 
   const handleAddBlock = useCallback((afterId: string) => {
     saveForUndo();
@@ -207,18 +245,18 @@ export default function PageEditor({ page, onPageChange, userId }: Props) {
       blocks: insertBlockAfter(page.blocks, afterId, newBlock),
     });
     pendingSlashMenuId.current = newBlock.id;
-    send({ type: 'block:insert', afterId, block: newBlock });
-  }, [page, onPageChange, saveForUndo, send]);
+    sendMutation((hlc) => ({ type: 'block:insert', afterId, block: newBlock, hlc }), [`block:${newBlock.id}`]);
+  }, [page, onPageChange, saveForUndo, sendMutation]);
 
   const handleReorder = useCallback((sourceId: string, targetId: string, position: 'above' | 'below') => {
     saveForUndo();
     onPageChange({ ...page, blocks: reorderBlock(page.blocks, sourceId, targetId, position) });
-    send({ type: 'block:move', blockId: sourceId, targetId, position });
-  }, [page, onPageChange, saveForUndo, send]);
+    sendMutation((hlc) => ({ type: 'block:move', blockId: sourceId, targetId, position, hlc }), [`block:${sourceId}`]);
+  }, [page, onPageChange, saveForUndo, sendMutation]);
 
   const handleKeyDown = useBlockKeyboard({
     page, onPageChange, blockRefs, focusBlock, focusBlockAtOffset,
-    handleMoveBlock, saveForUndo, undo, redo, send,
+    handleMoveBlock, saveForUndo, undo, redo, sendMutation,
   });
 
   const handleSlashMenu = useCallback((blockId: string, rect: DOMRect) => {
@@ -235,14 +273,14 @@ export default function PageEditor({ page, onPageChange, userId }: Props) {
     }
     onPageChange({ ...page, blocks: transformBlock(page.blocks, blockId, type, properties) });
     requestAnimationFrame(() => focusBlock(blockId, true));
-    send({ type: 'block:transform', blockId, blockType: type, properties: properties ?? {} });
-  }, [page, onPageChange, focusBlock, saveForUndo, send]);
+    sendMutation((hlc) => ({ type: 'block:transform', blockId, blockType: type, properties: properties ?? {}, hlc }), [`block:${blockId}`]);
+  }, [page, onPageChange, focusBlock, saveForUndo, sendMutation]);
 
   const handleTitleInput = useCallback((e: React.FormEvent<HTMLDivElement>) => {
     const title = e.currentTarget.textContent ?? '';
     onPageChange({ ...page, title });
-    send({ type: 'page:title', title });
-  }, [page, onPageChange, send]);
+    sendMutation((hlc) => ({ type: 'page:title', title, hlc }), ['page:title']);
+  }, [page, onPageChange, sendMutation]);
 
   const handleTitleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -254,11 +292,28 @@ export default function PageEditor({ page, onPageChange, userId }: Props) {
   // Apply remote operations from other users
   useEffect(() => {
     return ws.onMessage((msg: ServerMessage) => {
+      if (msg.type === 'init') {
+        lastAppliedRef.current.clear();
+        return;
+      }
+      if (msg.type === 'reject') {
+        lastAppliedRef.current.clear();
+        resetHistory();
+        onPageChange(msg.page);
+        return;
+      }
       if (!('userId' in msg) || msg.userId === userId) return;
+      const keys = getMessageKeys(msg);
+      if ('hlc' in msg && !shouldApplyMutation(keys, msg.hlc)) {
+        return;
+      }
+      if ('hlc' in msg) {
+        rememberHLC(keys, msg.hlc);
+      }
       resetHistory();
       onPageChange((currentPage) => applyRemoteMessage(currentPage, msg));
     });
-  }, [applyRemoteMessage, onPageChange, resetHistory, userId]);
+  }, [applyRemoteMessage, onPageChange, rememberHLC, resetHistory, shouldApplyMutation, userId]);
 
   const isEmptyPage = page.blocks.length === 1 && page.blocks[0].content === '';
 
@@ -312,4 +367,24 @@ export default function PageEditor({ page, onPageChange, userId }: Props) {
       )}
     </div>
   );
+}
+
+function getMessageKeys(msg: ServerMessage): string[] {
+  switch (msg.type) {
+    case 'block:insert':
+      return [`block:${msg.block.id}`];
+    case 'block:update':
+    case 'block:delete':
+    case 'block:transform':
+    case 'block:move':
+    case 'block:indent':
+    case 'block:outdent':
+      return [`block:${msg.blockId}`];
+    case 'block:merge':
+      return [`block:${msg.targetId}`, `block:${msg.sourceId}`];
+    case 'page:title':
+      return ['page:title'];
+    default:
+      return [];
+  }
 }

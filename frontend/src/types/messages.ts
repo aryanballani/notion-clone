@@ -2,16 +2,19 @@ import type { Block, BlockType, Page } from './block';
 
 // --- Client → Server ---
 
+type MutatingClientMessage = { hlc: string };
+type MutatingServerMessage = { userId: string; hlc: string };
+
 export type ClientMessage =
-  | { type: 'block:insert'; afterId: string; block: Block }
-  | { type: 'block:update'; blockId: string; content: string }
-  | { type: 'block:delete'; blockId: string }
-  | { type: 'block:transform'; blockId: string; blockType: BlockType; properties: Record<string, unknown> }
-  | { type: 'block:move'; blockId: string; targetId: string; position: 'above' | 'below' }
-  | { type: 'block:indent'; blockId: string }
-  | { type: 'block:outdent'; blockId: string }
-  | { type: 'block:merge'; targetId: string; sourceId: string }
-  | { type: 'page:title'; title: string }
+  | ({ type: 'block:insert'; afterId: string; block: Block } & MutatingClientMessage)
+  | ({ type: 'block:update'; blockId: string; content: string } & MutatingClientMessage)
+  | ({ type: 'block:delete'; blockId: string } & MutatingClientMessage)
+  | ({ type: 'block:transform'; blockId: string; blockType: BlockType; properties: Record<string, unknown> } & MutatingClientMessage)
+  | ({ type: 'block:move'; blockId: string; targetId: string; position: 'above' | 'below' } & MutatingClientMessage)
+  | ({ type: 'block:indent'; blockId: string } & MutatingClientMessage)
+  | ({ type: 'block:outdent'; blockId: string } & MutatingClientMessage)
+  | ({ type: 'block:merge'; targetId: string; sourceId: string } & MutatingClientMessage)
+  | ({ type: 'page:title'; title: string } & MutatingClientMessage)
   | { type: 'presence:cursor'; blockId: string; offset: number }
   | { type: 'presence:selection'; blockId: string; start: number; end: number };
 
@@ -25,16 +28,17 @@ export interface RemoteUser {
 
 export type ServerMessage =
   | { type: 'init'; page: Page; users: RemoteUser[] }
-  | { type: 'block:insert'; userId: string; afterId: string; block: Block }
-  | { type: 'block:update'; userId: string; blockId: string; content: string }
-  | { type: 'block:delete'; userId: string; blockId: string }
-  | { type: 'block:transform'; userId: string; blockId: string; blockType: BlockType; properties: Record<string, unknown> }
-  | { type: 'block:move'; userId: string; blockId: string; targetId: string; position: 'above' | 'below' }
-  | { type: 'block:indent'; userId: string; blockId: string }
-  | { type: 'block:outdent'; userId: string; blockId: string }
-  | { type: 'block:merge'; userId: string; targetId: string; sourceId: string }
-  | { type: 'page:title'; userId: string; title: string }
+  | ({ type: 'block:insert'; afterId: string; block: Block } & MutatingServerMessage)
+  | ({ type: 'block:update'; blockId: string; content: string } & MutatingServerMessage)
+  | ({ type: 'block:delete'; blockId: string } & MutatingServerMessage)
+  | ({ type: 'block:transform'; blockId: string; blockType: BlockType; properties: Record<string, unknown> } & MutatingServerMessage)
+  | ({ type: 'block:move'; blockId: string; targetId: string; position: 'above' | 'below' } & MutatingServerMessage)
+  | ({ type: 'block:indent'; blockId: string } & MutatingServerMessage)
+  | ({ type: 'block:outdent'; blockId: string } & MutatingServerMessage)
+  | ({ type: 'block:merge'; targetId: string; sourceId: string } & MutatingServerMessage)
+  | ({ type: 'page:title'; title: string } & MutatingServerMessage)
   | { type: 'presence:cursor'; userId: string; blockId: string; offset: number }
   | { type: 'presence:selection'; userId: string; blockId: string; start: number; end: number }
+  | { type: 'reject'; reason: 'stale_hlc'; page: Page }
   | { type: 'user:join'; user: RemoteUser }
   | { type: 'user:leave'; userId: string };

@@ -5,11 +5,11 @@ import "encoding/json"
 type BlockType string
 
 type Block struct {
-	ID         string                 `json:"id"`
-	Type       BlockType              `json:"type"`
-	Content    string                 `json:"content"`
-	Children   []Block                `json:"children"`
-	Properties map[string]any         `json:"properties"`
+	ID         string         `json:"id"`
+	Type       BlockType      `json:"type"`
+	Content    string         `json:"content"`
+	Children   []Block        `json:"children"`
+	Properties map[string]any `json:"properties"`
 }
 
 type Page struct {
@@ -44,21 +44,28 @@ type MessageTypeEnvelope struct {
 	Type string `json:"type"`
 }
 
+type MutatingMessage struct {
+	HLC string `json:"hlc"`
+}
+
 type BlockInsertMessage struct {
 	Type  string `json:"type"`
 	After string `json:"afterId"`
 	Block Block  `json:"block"`
+	HLC   string `json:"hlc"`
 }
 
 type BlockUpdateMessage struct {
 	Type    string `json:"type"`
 	BlockID string `json:"blockId"`
 	Content string `json:"content"`
+	HLC     string `json:"hlc"`
 }
 
 type BlockDeleteMessage struct {
 	Type    string `json:"type"`
 	BlockID string `json:"blockId"`
+	HLC     string `json:"hlc"`
 }
 
 type BlockTransformMessage struct {
@@ -66,6 +73,7 @@ type BlockTransformMessage struct {
 	BlockID    string         `json:"blockId"`
 	BlockType  BlockType      `json:"blockType"`
 	Properties map[string]any `json:"properties"`
+	HLC        string         `json:"hlc"`
 }
 
 type BlockMoveMessage struct {
@@ -73,27 +81,32 @@ type BlockMoveMessage struct {
 	BlockID  string `json:"blockId"`
 	TargetID string `json:"targetId"`
 	Position string `json:"position"`
+	HLC      string `json:"hlc"`
 }
 
 type BlockIndentMessage struct {
 	Type    string `json:"type"`
 	BlockID string `json:"blockId"`
+	HLC     string `json:"hlc"`
 }
 
 type BlockOutdentMessage struct {
 	Type    string `json:"type"`
 	BlockID string `json:"blockId"`
+	HLC     string `json:"hlc"`
 }
 
 type BlockMergeMessage struct {
 	Type     string `json:"type"`
 	TargetID string `json:"targetId"`
 	SourceID string `json:"sourceId"`
+	HLC      string `json:"hlc"`
 }
 
 type PageTitleMessage struct {
 	Type  string `json:"type"`
 	Title string `json:"title"`
+	HLC   string `json:"hlc"`
 }
 
 type PresenceCursorMessage struct {
@@ -107,6 +120,12 @@ type PresenceSelectionMessage struct {
 	BlockID string `json:"blockId"`
 	Start   int    `json:"start"`
 	End     int    `json:"end"`
+}
+
+type RejectMessage struct {
+	Type   string `json:"type"`
+	Reason string `json:"reason"`
+	Page   Page   `json:"page"`
 }
 
 func AddUserID(raw []byte, userID string) ([]byte, error) {

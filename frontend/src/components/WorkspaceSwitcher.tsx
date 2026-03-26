@@ -6,6 +6,7 @@ interface Props {
   workspaces: Workspace[];
   activeWorkspaceId: string;
   collapsed: boolean;
+  readOnly?: boolean;
   onSwitch: (id: string) => void;
   onCreate: () => void;
   onRename: (id: string, name: string) => void;
@@ -16,6 +17,7 @@ export default function WorkspaceSwitcher({
   workspaces,
   activeWorkspaceId,
   collapsed,
+  readOnly = false,
   onSwitch,
   onCreate,
   onRename,
@@ -60,6 +62,7 @@ export default function WorkspaceSwitcher({
       <button
         className="workspace-switcher-trigger"
         onClick={() => {
+          if (readOnly) return;
           if (open) {
             closeDropdown();
             return;
@@ -71,7 +74,7 @@ export default function WorkspaceSwitcher({
         {!collapsed && <span className="workspace-switcher-chevron">{open ? '\u25B2' : '\u25BC'}</span>}
       </button>
 
-      {open && (
+      {open && !readOnly && (
         <>
           <div className="workspace-overlay" onClick={closeDropdown} />
           <div className="workspace-dropdown">

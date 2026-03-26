@@ -22,6 +22,8 @@ CREATE TABLE blocks (
     properties JSONB DEFAULT '{}'::jsonb,
     position DOUBLE PRECISION NOT NULL,
     hlc_token BIGINT NOT NULL,
+    hlc_node TEXT NOT NULL DEFAULT '',
+    is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 
