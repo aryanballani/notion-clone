@@ -12,12 +12,13 @@
 ## Text Editing Flow
 
 1. User types in a block
-2. Client generates CRDT operation with local HLC
+2. Client generates a block operation with local HLC
 3. Client applies optimistically to local state
-4. Operation sent via WebSocket to an EC2 instance
-5. EC2 sends `PUBLISH` to Redis
-6. All subscribers (other EC2 instances) receive update
-7. Each EC2 broadcasts to its connected WebSocket clients
+4. Operation sent via WebSocket to an EC2 instance behind the ALB
+5. Server performs HLC-based CAS and persists via PostgreSQL fencing
+6. Accepted update is `PUBLISH`ed to Redis
+7. All subscribers (other EC2 instances) receive update
+8. Each EC2 broadcasts to its connected WebSocket clients
 
 ## Image Upload Flow
 
@@ -38,6 +39,5 @@
 
 ## Load Testing
 
-Planned tools for simulating 5000+ concurrent users:
-- **AWS Distributed Load Testing** — launches a swarm of containers
-- **Locust** — Python-based load testing framework
+Planned tool for simulating 5,000+ concurrent users:
+- **k6** for happy-path, race-condition, chaos, and zombie-write scenarios

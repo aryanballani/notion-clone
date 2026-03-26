@@ -45,6 +45,7 @@
 | `properties` | JSONB | DEFAULT '{}' | Metadata (e.g., `{ "checked": true, "lang": "py" }`). |
 | `position` | DOUBLE PRECISION| NOT NULL | Fractional index for reordering without collisions. |
 | `hlc_token` | BIGINT | NOT NULL | Hybrid Logical Clock token for fencing. |
+| `is_deleted` | BOOLEAN | DEFAULT FALSE | Tombstone bit used to prevent resurrection after delete. |
 | `updated_at` | TIMESTAMPTZ | DEFAULT NOW() | Last mutation timestamp. |
 
 ---
@@ -80,6 +81,7 @@ CREATE TABLE blocks (
     properties JSONB DEFAULT '{}'::jsonb,
     position DOUBLE PRECISION NOT NULL,
     hlc_token BIGINT NOT NULL,
+    is_deleted BOOLEAN DEFAULT FALSE,
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 

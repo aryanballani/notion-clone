@@ -2,7 +2,7 @@
 
 ## What
 
-**Nootion** — a real-time collaborative workspace (Notion clone) built as a distributed system.
+**Resolution** — a real-time collaborative workspace (Notion clone) built as a distributed system.
 
 ## Why
 

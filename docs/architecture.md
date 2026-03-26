@@ -41,12 +41,11 @@ HLC timestamps in PostgreSQL `WHERE` clauses ensure "zombie" writes from lagging
 
 ## Topology
 
-- **Manager node** + 4 distributed DB nodes
-- Sharded by `workspace_id % 4`
-- Each WebSocket connection scoped to a `workspace_id`
+- Stateless Go/Gin servers on EC2 behind an AWS ALB
+- Redis Pub/Sub used for cross-server fan-out and Lua-based CAS checks
+- PostgreSQL sharded by `workspace_id` using `hash(workspace_id) % num_shards`
+- Each WebSocket connection scoped to a single `workspace_id`
 
 ## Diagram
 
 ![Architecture v2](architecture-v2.png)
-
-[Excalidraw source](https://excalidraw.com/#json=577_HDQBO7eIx1lOyQAUV,cTGLwgpqN__TFHFViMK4NA)

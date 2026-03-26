@@ -1,10 +1,10 @@
 # Implementation Phases
 
-## Phase 1: Single Server, Text Only
+## Phase 1: Walking Skeleton
 
-**Goal:** Establish the "Walking Skeleton" — prove HLC synchronization and Redis Pub/Sub between local clients and the live AWS backend.
+**Goal:** Lock the distributed core: HLC-tagged optimistic updates, Redis-backed cross-server fan-out, PostgreSQL fencing tokens, and workspace-scoped block CRUD.
 
-**Status:** Single Web EC2 instance + Single Postgres DB instance.
+**Status:** Go/Gin on EC2 behind ALB, Redis/ElastiCache for Pub/Sub, PostgreSQL on EC2, text-first editor surface.
 
 ### Tasks
 - DB schema deployed
@@ -20,7 +20,7 @@
 - Connect EC2s to ALB with round robin
 - Sharding:
   - Add new EC2s + PostgreSQL instances
-  - Implement `workspace_id % 4` routing
+  - Implement `hash(workspace_id) % num_shards` routing
 - Write Redis Lua script (atomic CAS)
 - Testing multi-node convergence
 
@@ -50,7 +50,7 @@
 |------|-----------|-------|
 | 1 | Foundations | Schema, DB migrations, WebSocket handshake |
 | 2 | Single-User MVP | Block-tree rendering, basic CRUD (Text/Code) |
-| 3 | Sync Engine | CRDT for character-level/block-level merging |
+| 3 | Sync Engine | LWW block sync with HLC ordering and tombstones |
 | 4 | Distributed State | Presence awareness (cursors), workspace isolation |
 | 5 | Media & Scaling | Image uploads, simulated DB partitioning |
 | 6 | Polish & Demo | Performance benchmarking, edge-case handling |

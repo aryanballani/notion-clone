@@ -15,11 +15,11 @@ When one client deletes a block while another simultaneously modifies it, the sy
 - Packet loss and reordering
 - Transient network partitioning (seconds to minutes)
 - Process crashes (browser tab close, server restart)
-- Concurrent updates to same block/position
+- Concurrent updates to the same block or block attribute
 
 ## Failures Not in Scope
 
 - Byzantine faults (malicious nodes)
 - Total database corruption (trust PostgreSQL ACID)
 - Infinite partitions (weeks-long offline divergence)
-- Simultaneous manager node failure (assume at least one healthy)
+- Cross-region disaster recovery

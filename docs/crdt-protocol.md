@@ -8,67 +8,66 @@ The system is designed to gracefully handle the following "standard" distributed
 
 - **Packet Loss and Reordering:** The network is assumed to be asynchronous; messages may arrive out of sequence or not at all.
 - **Transient Network Partitioning:** Clients may lose internet connection for seconds or minutes (e.g., traveling through a tunnel) and must resync upon reconnection.
-- **Process Crashes:** If a client browser tab closes or a backend Manager node restarts, the system must recover state from the last persisted block version.
-- **Concurrent Updates:** Multiple users editing the exact same character position or block attribute simultaneously.
+- **Process Crashes:** If a client browser tab closes or a backend server restarts, the system must recover state from the last persisted block version.
+- **Concurrent Updates:** Multiple users may update the same block or block attribute simultaneously.
 
 ### Failures Not in Scope
 This is subject to change. As of right now, this is planned to be out of scope:
 - **Byzantine Faults:** We do not protect against malicious nodes sending corrupted data or spoofed identities.
 - **Total Database Corruption:** We assume the PostgreSQL storage layer maintains its own internal ACID integrity.
 - **Infinite Partitions:** We do not support "Permanent Offline" mode where clients diverge for weeks and expect a clean merge.
-- **Simultaneous Manager Node Failure:** We assume at least one Manager/Load Balancer remains healthy to coordinate the ~4 DB shards.
+- **Region-Scale Failure:** We assume the AWS region stays available; this design does not include cross-region failover.
 
 ### Assumptions
-- **Causal Consistency:** Users expect to see their own edits in the order they made them (Read-Your-Writes).
+- **Read-Your-Writes UX:** Users expect to see their own edits immediately through optimistic local application.
 - **Unique Identity:** Every client and every block has a universally unique identifier (UUID).
-- **Eventually Consistent Storage:** While the DB is sharded, we assume the Manager node can eventually route the "winning" state to the correct shard.
-- **Monotonic Clocks:** While physical clocks drift, we assume our Logical Clocks (Lamport Clocks) will strictly increase per operation.
+- **Workspace Affinity:** All blocks within a workspace are routed to the same PostgreSQL shard using `hash(workspace_id) % num_shards`.
+- **Monotonic HLCs:** Both the client and backend maintain Hybrid Logical Clocks that never move backward for accepted events.
 
 
 ## Protocol Sketch
 ### Roles
-- **Client (Replica):** Maintains a local CRDT state, performs optimistic updates, and tracks a local VectorClock. It is responsible for bufferring unacknowledged operations.
-- **Manager Node (Sequencer/Router):** Acts as the "Source of Truth" for ordering. It receives operations, assigns a global sequence number, persists them to the correct PostgreSQL shard, and broadcasts to other clients.
-- **Database (Persistent Store):** Stores the current snapshot of blocks and an operation log for high-fidelity recovery.
+- **Client (Replica):** Maintains a local block map, generates HLC timestamps, applies optimistic updates, and merges remote state using LWW rules.
+- **Go Server:** Validates workspace-scoped operations, persists accepted updates to PostgreSQL, and publishes them to Redis for cross-server fan-out.
+- **Redis (Pub/Sub + Lua CAS):** Provides atomic compare-and-swap checks for HLC-gated acceptance and distributes accepted updates to other servers.
+- **PostgreSQL (Persistent Store):** Stores the latest accepted state for each block, including tombstones and HLC fencing tokens.
 
 ### Message Types
-- `OP_MSG`: Sent by Client to Manager. Contains the mutation (insert/delete), the target `block_id`, and the current `VectorClock`.
-- `OP_ACK`: Sent by Manager to Client. Confirms the operation is persisted and provides the official `Server_Sequence_ID`.
-- `OP_BROADCAST`: Sent by Manager to all active clients in a workspace. Contains the mutation to be applied to remote states.
-- `SYNC_REQUEST`: Sent by a reconnecting Client. Contains the last known `Server_Sequence_ID` or a `StateVector`.
-- `CATCH_UP_MSG`: An envelope containing an ordered array of missed operations and the current server-side authoritative state vector to bring the client to the present.
+- `BLOCK_OP`: A client-to-server mutation against a block or page title. Includes `block_id` or equivalent target fields, the payload, and the client's HLC.
+- `BLOCK_BROADCAST`: A server-to-client broadcast of an accepted mutation, including the winning HLC and sender identity.
+- `INIT_STATE`: Sent on connect or reconnect; contains the current page tree plus active users.
+- `REJECT`: Optional server response when a write loses the HLC fencing check and the optimistic client state must snap back.
 
 ### Normal Operation
-1. **Generation:** A user types. The Client generates an `OP_MSG`, applies it to the local CRDT, and updates the UI instantly.
-2. **Transmission:** The `OP_MSG` is placed in an outbound buffer and sent via WebSocket.
-3. **Ordering:** The Manager receives the `OP_MSG`. If the `vector_clock` indicates no missing causal dependencies, it assigns a global version number.
-4. **Persistence & Broadcast:** The Manager writes to PostgreSQL and broadcasts the `OP_MSG` to all other clients connected to that `workspace_id`.
-5. **Finalization:** The originating Client receives an `OP_ACK` and clears that operation from its outbound buffer.
+1. **Generation:** A user edits a block. The client ticks its local HLC, applies the change optimistically, and sends the mutation over WebSocket.
+2. **Admission Check:** The receiving Go server validates workspace membership and performs an HLC compare-and-swap check, using Redis Lua for atomicity before persistence.
+3. **Persistence:** If the incoming HLC wins, PostgreSQL updates the block row with `WHERE hlc_token < incoming_hlc`.
+4. **Fan-Out:** The server publishes the accepted mutation to Redis. All subscribed servers broadcast it to their connected clients in that workspace.
+5. **Merge:** Clients merge the incoming state by treating the workspace as an LWW-Map keyed by `block_id`. The higher HLC wins; deletes remain sticky through tombstones.
 
 ### Recovery
-Recovery is the process of resolving the "knowledge gap" between a disconnected client and the server (whenever a WebSocket connection is re-established after a drop). We use a Delta-based Recovery mechanism:
+Recovery is the process of resolving the "knowledge gap" between a disconnected client and the server when a WebSocket connection is re-established.
 
-1. **State Handshake:** The Client sends a `SYNC_REQUEST` containing its current **State Vector** (a map of the last observed sequence number for every other active writer).
-2. **Delta Calculation:** The Manager compares the Client’s State Vector against the actual state in the Sharded DB.
-3. **Log Replay:** The Manager fetches all operations from the `op_log` table that have occurred since the Client's last known version.
-4. **Conflict Resolution:** The Client receives the `CATCH_UP_MSG`. It must replay these missed operations through its local CRDT engine. Because the CRDT is commutative and associative, these missed "remote" operations will merge correctly with any "local" operations the user performed while offline.
-5. **Buffer Purge:** Any local operations that were pending but now exist in the `CATCH_UP_MSG` (meaning they hit the server but the ACK was lost) are discarded to prevent duplication.
+1. **Reconnect:** The client reconnects to the workspace WebSocket and requests current state.
+2. **Snapshot Reload:** The server responds with `INIT_STATE` built from PostgreSQL for the relevant page/workspace scope.
+3. **Client Merge:** The client reconciles its optimistic local state with the server snapshot using HLC comparison per block.
+4. **Late Write Protection:** Any stale local mutation that loses against a persisted `hlc_token` is discarded; tombstoned blocks stay deleted.
 
 
 ## Invariants/Safety Claims and Liveness Assumptions
 - Strong Eventual Consistency (SEC): Nodes receiving the same updates reach the same state without manual resolution.
-- Intention Preservation: Operations like "Bold" remain valid even if the text block is moved.
-- Safety (Causality): Operations are buffered until their predecessors arrive.
+- Delete-Wins Against Stale Updates: Tombstones paired with HLCs prevent deleted blocks from reappearing due to lagging writes.
+- Safety (Fencing): A server cannot overwrite a newer value with an older HLC because both Redis CAS and PostgreSQL `WHERE hlc_token < incoming_hlc` reject stale writes.
 - Liveness: Every local edit eventually propagates to all participants.
 
 
 ## Observability Plan
 ### Key Metrics
 - **Convergence Latency:** Time delta between Client A's edit and Client B's update.
-- **Conflict Rate:** Frequency of operations targeting the same logical clock index.
-- **Recovery Duration:** Time taken to process a `CATCH_UP_MSG` after reconnection.
+- **Conflict Rate:** Frequency of competing writes to the same `block_id`.
+- **Recovery Duration:** Time taken to rebuild a client from PostgreSQL after reconnection.
 
 ### Logging & Debugging
-- **Operation Trace:** Each block maintains a `history_log` for the last 50 operations.
-- **Visualizing Fractional Indices:** A debug overlay showing the CRDT "position" of characters (e.g., `pos: [0.5, 0.25]`).
+- **Operation Trace:** Log accepted and rejected mutations with `workspace_id`, `block_id`, incoming HLC, stored HLC, and decision.
+- **Visualizing Fractional Indices:** A debug overlay showing block `position` values for reorder operations.
 - **State Checksums:** Periodic Hashes of block content. If Client and Server hashes differ, a "State Divergence" alert is triggered.

@@ -4,17 +4,18 @@ Key architectural decisions and their rationale. Useful for rubric dimension 5 (
 
 ## CRDT over Operational Transform (OT)
 
-**Decision:** Use CRDTs for conflict resolution.
+**Decision:** Use a block-level **LWW-Map CRDT** for conflict resolution.
 
 **Alternatives considered:** OT (used by Google Docs).
 
 **Reasoning:**
 - OT is notoriously hard to implement correctly
-- CRDTs work offline without a central authority
-- CRDTs are a better fit for nested, block-based data (each block is an independent CRDT entity)
-- Notion itself doesn't use full CRDTs (just LWW) — but we chose CRDTs intentionally as our "depth" subsystem for the capstone
+- CRDT semantics work offline without a central authority
+- A block-level CRDT is a better fit for nested, block-based data than character-level OT
+- LWW-Map gives us convergence with a bounded implementation surface: each `block_id` is an independent register ordered by HLC
+- Tombstones let us make deletion safe without introducing the resurrection bug
 
-**Tradeoff:** More complex to implement than simple LWW, but demonstrates deeper distributed systems understanding.
+**Tradeoff:** LWW-Map is less expressive than richer sequence CRDTs, but it is much easier to reason about and aligns with the walking-skeleton scope.
 
 ## HLC over Pure Lamport Clocks
 

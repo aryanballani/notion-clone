@@ -8,7 +8,7 @@ Frontend WebSocket client is complete (`keisuke/websocket-client` branch). The f
 ws://<host>/ws?workspace=<workspace_id>&page=<page_id>&userId=<user_id>
 ```
 
-The backend needs to accept these connections, persist block operations to PostgreSQL, and broadcast them to other clients on the same page.
+The backend needs to accept these connections, persist block operations to PostgreSQL, and broadcast them to other clients on the same page. This document is implementation-facing and inherits architectural constraints from `docs/high_level_design.md`.
 
 ---
 
@@ -59,9 +59,10 @@ Also broadcast `user:join` to other clients:
 
 When a client sends a message, the server should:
 1. Parse the JSON
-2. Apply the operation to the DB
-3. Add `"userId": "<sender>"` to the message
-4. Broadcast the augmented message to all **other** clients on the same page
+2. Validate the incoming HLC and workspace scope
+3. Apply the operation to the DB only if it wins the HLC fencing check
+4. Add `"userId": "<sender>"` to the message
+5. Broadcast the augmented message to all **other** clients on the same page
 
 ### 4. On disconnect: broadcast `user:leave`
 
@@ -82,7 +83,7 @@ All defined in `frontend/src/types/messages.ts` (ClientMessage type).
 |------|--------|-------------|
 | `block:insert` | `afterId`, `block` | INSERT into blocks, set position after `afterId` |
 | `block:update` | `blockId`, `content` | UPDATE blocks SET content WHERE block_id |
-| `block:delete` | `blockId` | DELETE (or tombstone) WHERE block_id |
+| `block:delete` | `blockId` | Tombstone block with `is_deleted = true` |
 | `block:transform` | `blockId`, `blockType`, `properties` | UPDATE blocks SET type, properties WHERE block_id |
 | `block:move` | `blockId`, `targetId`, `position` ("above"/"below") | UPDATE blocks SET position, parent_id |
 | `block:indent` | `blockId` | UPDATE parent_id to previous sibling's id |
@@ -96,17 +97,15 @@ All defined in `frontend/src/types/messages.ts` (ClientMessage type).
 
 ## Architecture
 
-### Phase 1: Single EC2 (in-memory broadcast)
-
-Simplest working version. No Redis, no sharding.
+### Phase 1: Walking Skeleton
 
 ```
-Client A ─┐
-           ├── Go/Gin server (single EC2)
-Client B ─┘       │
-                   ├── WebSocket Hub (per page, in-memory)
-                   └── PostgreSQL (single instance)
+Client A ── ALB ── EC2-1 ── Redis Pub/Sub ── EC2-2 ── Client B
+                     │                          │
+                     └──── PostgreSQL shard for workspace ───┘
 ```
+
+This is the locked starting point. Even in the walking skeleton, the design assumes Redis-backed fan-out and HLC-based admission control rather than a purely in-memory hub.
 
 #### Go packages
 
@@ -124,7 +123,7 @@ backend/
     └── message.go       # Message structs (mirror frontend types)
 ```
 
-#### Hub pattern (per page)
+#### Hub pattern (per page/workspace)
 
 ```go
 type Hub struct {
@@ -144,7 +143,7 @@ type Client struct {
 }
 ```
 
-- One Hub per active page (created on first connect, cleaned up when last client leaves)
+- One Hub per active page/workspace connection set (created on first connect, cleaned up when last client leaves)
 - Hub.Run() is a goroutine with select on register/unregister/broadcast
 - Broadcast sends to all clients except the sender
 
@@ -180,22 +179,20 @@ WHERE block_id = $1 AND hlc_token < $3;
 
 The `hlc_token < $3` is the LWW fencing — reject stale writes.
 
-**Delete block:**
+**Delete block (tombstone):**
 ```sql
-DELETE FROM blocks WHERE block_id = $1;
+UPDATE blocks
+SET is_deleted = true, hlc_token = $2, updated_at = NOW()
+WHERE block_id = $1 AND hlc_token < $2;
 ```
 
-(Or tombstone: `UPDATE blocks SET is_deleted = true WHERE block_id = $1`)
-
-### Phase 2: Multi EC2 + Redis Pub/Sub
-
-Add Redis for cross-server fan-out:
+### Cross-server fan-out
 
 ```
 Client A ── EC2-1 ──┐
                      ├── Redis Pub/Sub (channel per page)
 Client B ── EC2-2 ──┘
-                     └── PostgreSQL (sharded by workspace_id % 4)
+                     └── PostgreSQL (sharded by hash(workspace_id) % num_shards)
 ```
 
 - When an EC2 receives a client message, it PUBLISHes to Redis channel `page:<page_id>`
@@ -217,7 +214,7 @@ else
 end
 ```
 
-### Phase 3: Images (S3 + SQS + Lambda)
+### Images (S3 + SQS + Lambda)
 
 - `GET /api/upload-url?filename=<name>&type=<mime>` → returns presigned S3 PUT URL
 - Client uploads directly to S3, then sends `block:insert` with type `image` and S3 URL as content
@@ -232,11 +229,11 @@ end
 | **P0** | Go server + WebSocket endpoint + Hub | Nothing |
 | **P0** | PostgreSQL schema deployment (DDL from `docs/database_schema.md`) | EC2 + Postgres instance |
 | **P0** | `init` message: fetch block tree, build nested JSON, send on connect | Schema |
-| **P0** | Broadcast: receive client msg → add userId → fan out | Hub |
-| **P1** | Block CRUD persistence (INSERT/UPDATE/DELETE with HLC fencing) | Schema |
+| **P0** | Broadcast: receive client msg → add userId → Redis fan-out | Hub |
+| **P1** | Block CRUD persistence (INSERT/UPDATE/TOMBSTONE with HLC fencing) | Schema |
 | **P1** | `user:join` / `user:leave` broadcast | Hub |
-| **P2** | Redis Pub/Sub for multi-EC2 | Redis instance |
-| **P2** | Sharding router (workspace_id % 4) | Multiple Postgres instances |
+| **P1** | Redis Pub/Sub + Lua CAS | Redis instance |
+| **P2** | Sharding router (`hash(workspace_id) % num_shards`) | Multiple Postgres instances |
 | **P3** | S3 presigned URL endpoint | S3 bucket |
 | **P3** | SQS + Lambda for image cleanup | SQS + Lambda setup |
 
