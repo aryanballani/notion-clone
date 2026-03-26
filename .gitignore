@@ -5,3 +5,15 @@ docs/notion-notes.md
 node_modules/
 dist/
 *.local
+
+*.pem  
+*.log      
+*.env   
+*.DS_Store   
+.idea/  
+.vscode/    
+*.bak       
+*.tmp       
+*.swp       
+*.swo       
+*.zip      
