@@ -14,6 +14,7 @@
 | [WebSocket Protocol](websocket-protocol.md) | Client-server message spec |
 | [REST API & User Flows](api.md) | Endpoints, image upload/deletion, text editing flow |
 | [Design Decisions](decisions.md) | Key decisions with rationale (CRDT vs OT, HLC vs Lamport, etc.) |
+| [Design Iterations](iterations/README.md) | Earlier alternatives and why we moved away from them |
 | [Implementation Phases](phases.md) | Phase 1-4 breakdown with concrete tasks |
 | [Rubric Strategy](rubric.md) | Grading dimensions and how we address them |
 | [Known Failures](failures.md) | Documented failure scenarios and open questions |
