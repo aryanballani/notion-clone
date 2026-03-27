@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"time"
@@ -30,6 +31,18 @@ type Handler struct {
 	upgrader websocket.Upgrader
 }
 
+type createPageRequest struct {
+	Title string `json:"title"`
+}
+
+type createWorkspaceRequest struct {
+	Name string `json:"name"`
+}
+
+type renameWorkspaceRequest struct {
+	Name string `json:"name"`
+}
+
 func RegisterRoutes(router *gin.Engine, store *db.Store, hubMgr *hub.Manager) {
 	h := &Handler{
 		store:  store,
@@ -44,8 +57,13 @@ func RegisterRoutes(router *gin.Engine, store *db.Store, hubMgr *hub.Manager) {
 	}
 
 	v1 := router.Group("/v1")
+	v1.GET("/workspaces", h.listWorkspaces)
+	v1.POST("/workspaces", h.createWorkspace)
+	v1.PATCH("/workspaces/:workspaceID", h.renameWorkspace)
+	v1.DELETE("/workspaces/:workspaceID", h.deleteWorkspace)
 	v1.GET("/workspaces/:workspaceID/pages", h.listPages)
 	v1.GET("/workspaces/:workspaceID/pages/:pageID", h.getPage)
+	v1.POST("/workspaces/:workspaceID/pages", h.createPage)
 
 	router.GET("/ws", h.serveWS)
 }
@@ -59,6 +77,15 @@ func (h *Handler) listPages(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"pages": pages})
 }
 
+func (h *Handler) listWorkspaces(c *gin.Context) {
+	workspaces, err := h.store.ListWorkspaces(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"workspaces": workspaces})
+}
+
 func (h *Handler) getPage(c *gin.Context) {
 	page, err := h.store.GetPage(c.Request.Context(), c.Param("workspaceID"), c.Param("pageID"))
 	if err != nil {
@@ -70,6 +97,81 @@ func (h *Handler) getPage(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"page": page})
+}
+
+func (h *Handler) createPage(c *gin.Context) {
+	var req createPageRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
+
+	page, err := h.store.CreatePage(
+		c.Request.Context(),
+		c.Param("workspaceID"),
+		uuid.NewString(),
+		uuid.NewString(),
+		req.Title,
+	)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"page": page})
+}
+
+func (h *Handler) createWorkspace(c *gin.Context) {
+	var req createWorkspaceRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
+
+	workspace, page, err := h.store.CreateWorkspace(
+		c.Request.Context(),
+		uuid.NewString(),
+		req.Name,
+		uuid.NewString(),
+		uuid.NewString(),
+	)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"workspace": workspace, "page": page})
+}
+
+func (h *Handler) renameWorkspace(c *gin.Context) {
+	var req renameWorkspaceRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
+	if req.Name == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "name is required"})
+		return
+	}
+	if err := h.store.RenameWorkspace(c.Request.Context(), c.Param("workspaceID"), req.Name); err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "workspace not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"workspace": gin.H{"id": c.Param("workspaceID"), "name": req.Name}})
+}
+
+func (h *Handler) deleteWorkspace(c *gin.Context) {
+	if err := h.store.DeleteWorkspace(c.Request.Context(), c.Param("workspaceID")); err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "workspace not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 func (h *Handler) serveWS(c *gin.Context) {

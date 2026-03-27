@@ -31,6 +31,11 @@ type PageSummary struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+type WorkspaceSummary struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type blockRecord struct {
 	ID         string
 	ParentID   *string
@@ -51,6 +56,28 @@ type blockNode struct {
 
 func NewStore(pool *pgxpool.Pool) *Store {
 	return &Store{pool: pool}
+}
+
+func (s *Store) ListWorkspaces(ctx context.Context) ([]WorkspaceSummary, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT workspace_id, name
+		FROM workspaces
+		ORDER BY created_at ASC, workspace_id ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var workspaces []WorkspaceSummary
+	for rows.Next() {
+		var workspace WorkspaceSummary
+		if err := rows.Scan(&workspace.ID, &workspace.Name); err != nil {
+			return nil, err
+		}
+		workspaces = append(workspaces, workspace)
+	}
+	return workspaces, rows.Err()
 }
 
 func (s *Store) ListPages(ctx context.Context, workspaceID string) ([]PageSummary, error) {
@@ -155,6 +182,129 @@ func (s *Store) GetPage(ctx context.Context, workspaceID, pageID string) (model.
 		Title:  root.content,
 		Blocks: toBlocks(root.children),
 	}, nil
+}
+
+func (s *Store) CreatePage(ctx context.Context, workspaceID, pageID, firstBlockID, title string) (model.Page, error) {
+	if title == "" {
+		title = "Untitled"
+	}
+
+	position, err := s.getAppendPosition(ctx, workspaceID, nil)
+	if err != nil {
+		return model.Page{}, err
+	}
+
+	hlc := HLC{
+		Token:  time.Now().UnixMilli() * hlcLogicalBase,
+		NodeID: "rest",
+	}
+
+	page := model.Page{
+		ID:    pageID,
+		Title: title,
+		Blocks: []model.Block{
+			{
+				ID:         firstBlockID,
+				Type:       "text",
+				Content:    "",
+				Children:   []model.Block{},
+				Properties: map[string]any{},
+			},
+		},
+	}
+
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return model.Page{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	if err := s.insertPageTree(ctx, tx, workspaceID, page, position, hlc); err != nil {
+		return model.Page{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return model.Page{}, err
+	}
+
+	return page, nil
+}
+
+func (s *Store) CreateWorkspace(ctx context.Context, workspaceID, name, pageID, firstBlockID string) (WorkspaceSummary, model.Page, error) {
+	if name == "" {
+		name = "Untitled Workspace"
+	}
+
+	page := model.Page{
+		ID:    pageID,
+		Title: "Welcome",
+		Blocks: []model.Block{
+			{
+				ID:         firstBlockID,
+				Type:       "text",
+				Content:    "",
+				Children:   []model.Block{},
+				Properties: map[string]any{},
+			},
+		},
+	}
+
+	hlc := HLC{
+		Token:  time.Now().UnixMilli() * hlcLogicalBase,
+		NodeID: "rest",
+	}
+
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return WorkspaceSummary{}, model.Page{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO workspaces (workspace_id, name)
+		VALUES ($1, $2)
+	`, workspaceID, name); err != nil {
+		return WorkspaceSummary{}, model.Page{}, err
+	}
+
+	if err := s.insertPageTree(ctx, tx, workspaceID, page, 1024, hlc); err != nil {
+		return WorkspaceSummary{}, model.Page{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return WorkspaceSummary{}, model.Page{}, err
+	}
+
+	return WorkspaceSummary{ID: workspaceID, Name: name}, page, nil
+}
+
+func (s *Store) RenameWorkspace(ctx context.Context, workspaceID, name string) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE workspaces
+		SET name = $2
+		WHERE workspace_id = $1
+	`, workspaceID, name)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) DeleteWorkspace(ctx context.Context, workspaceID string) error {
+	tag, err := s.pool.Exec(ctx, `
+		DELETE FROM workspaces
+		WHERE workspace_id = $1
+	`, workspaceID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *Store) ApplyMessage(ctx context.Context, workspaceID, pageID string, raw []byte) error {
@@ -617,6 +767,17 @@ func (s *Store) insertBlockRecursive(ctx context.Context, tx pgx.Tx, workspaceID
 		}
 	}
 	return nil
+}
+
+func (s *Store) insertPageTree(ctx context.Context, tx pgx.Tx, workspaceID string, page model.Page, position float64, hlc HLC) error {
+	root := model.Block{
+		ID:         page.ID,
+		Type:       "page",
+		Content:    page.Title,
+		Children:   page.Blocks,
+		Properties: map[string]any{},
+	}
+	return s.insertBlockRecursive(ctx, tx, workspaceID, nil, position, root, hlc)
 }
 
 func (s *Store) getBlockRecord(ctx context.Context, workspaceID, blockID string) (blockRecord, error) {

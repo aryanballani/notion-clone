@@ -7,6 +7,10 @@ interface Props {
   pages: Page[];
   activePageId: string;
   readOnly?: boolean;
+  workspacesReadOnly?: boolean;
+  membersReadOnly?: boolean;
+  canAddPages?: boolean;
+  canDeletePages?: boolean;
   onSelectPage: (id: string) => void;
   onAddPage: () => void;
   onDeletePage: (id: string) => void;
@@ -25,6 +29,10 @@ export default function Sidebar({
   pages,
   activePageId,
   readOnly = false,
+  workspacesReadOnly = readOnly,
+  membersReadOnly = readOnly,
+  canAddPages = !readOnly,
+  canDeletePages = !readOnly,
   onSelectPage,
   onAddPage,
   onDeletePage,
@@ -48,7 +56,7 @@ export default function Sidebar({
           workspaces={workspaces}
           activeWorkspaceId={activeWorkspaceId}
           collapsed={collapsed}
-          readOnly={readOnly}
+          readOnly={workspacesReadOnly}
           onSwitch={onSwitchWorkspace}
           onCreate={onCreateWorkspace}
           onRename={onRenameWorkspace}
@@ -66,7 +74,7 @@ export default function Sidebar({
       <MemberList
         members={members}
         collapsed={collapsed}
-        readOnly={readOnly}
+        readOnly={membersReadOnly}
         onAdd={onAddMember}
         onRemove={onRemoveMember}
       />
@@ -96,7 +104,7 @@ export default function Sidebar({
                 </button>
               </>
             )}
-            {!readOnly && menuPageId === page.id && (
+            {canDeletePages && menuPageId === page.id && (
               <div className="sidebar-page-menu" onClick={(e) => e.stopPropagation()}>
                 <button
                   className="sidebar-page-menu-item sidebar-page-menu-delete"
@@ -113,7 +121,7 @@ export default function Sidebar({
         ))}
       </ul>
 
-      {!readOnly && (
+      {canAddPages && (
         <button className="sidebar-add-page" onClick={onAddPage}>
           {collapsed ? '+' : '+ Add page'}
         </button>

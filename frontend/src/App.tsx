@@ -3,17 +3,24 @@ import { v4 as uuidv4 } from 'uuid';
 import type { Page, Workspace, Member, PageChange } from './types/block';
 import type { ServerMessage } from './types/messages';
 import { ws } from './services/websocket';
-import { fetchPage, fetchPages } from './services/api';
+import {
+  createPage,
+  createWorkspace,
+  deleteWorkspace,
+  fetchPage,
+  fetchPages,
+  fetchWorkspaces,
+  renameWorkspace,
+} from './services/api';
 import Sidebar from './components/Sidebar';
 import PageEditor from './pages/PageEditor';
 import './App.css';
 
 const DEFAULT_WORKSPACE_ID = import.meta.env.VITE_WORKSPACE_ID ?? '11111111-1111-1111-1111-111111111111';
-const DEFAULT_WORKSPACE_NAME = 'My Workspace';
 
 function App() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-  const [activeWorkspaceId] = useState<string>(DEFAULT_WORKSPACE_ID);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>(DEFAULT_WORKSPACE_ID);
   const [activePageId, setActivePageId] = useState<string>('');
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -45,6 +52,84 @@ function App() {
   };
 
   const noop = () => {};
+
+  const mergeWorkspacePages = useCallback((workspaceId: string, pagesForWorkspace: Page[]) => {
+    setWorkspaces((prev) =>
+      prev.map((ws) =>
+        ws.id === workspaceId
+          ? { ...ws, pages: pagesForWorkspace }
+          : ws,
+      ),
+    );
+  }, []);
+
+  const handleAddPage = useCallback(async () => {
+    try {
+      const newPage = await createPage(activeWorkspaceId);
+      setWorkspaces((prev) =>
+        prev.map((ws) =>
+          ws.id === activeWorkspaceId
+            ? { ...ws, pages: [newPage, ...ws.pages] }
+            : ws,
+        ),
+      );
+      setActivePageId(newPage.id);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to create page';
+      setLoadError(message);
+    }
+  }, [activeWorkspaceId]);
+
+  const handleCreateWorkspace = useCallback(async () => {
+    try {
+      const created = await createWorkspace();
+      setWorkspaces((prev) => [
+        ...prev,
+        {
+          id: created.workspace.id,
+          name: created.workspace.name,
+          pages: [created.page],
+          members: [],
+        },
+      ]);
+      setActiveWorkspaceId(created.workspace.id);
+      setActivePageId(created.page.id);
+      setLoadError(null);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to create workspace';
+      setLoadError(message);
+    }
+  }, []);
+
+  const handleRenameWorkspace = useCallback(async (workspaceId: string, name: string) => {
+    try {
+      const renamed = await renameWorkspace(workspaceId, name);
+      setWorkspaces((prev) =>
+        prev.map((ws) =>
+          ws.id === workspaceId ? { ...ws, name: renamed.name } : ws,
+        ),
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to rename workspace';
+      setLoadError(message);
+    }
+  }, []);
+
+  const handleDeleteWorkspace = useCallback(async (workspaceId: string) => {
+    try {
+      await deleteWorkspace(workspaceId);
+      setWorkspaces((prev) => {
+        const remaining = prev.filter((ws) => ws.id !== workspaceId);
+        const nextActive = remaining.find((ws) => ws.id === activeWorkspaceId) ?? remaining[0] ?? null;
+        setActiveWorkspaceId(nextActive?.id ?? '');
+        setActivePageId(nextActive?.pages[0]?.id ?? '');
+        return remaining;
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to delete workspace';
+      setLoadError(message);
+    }
+  }, [activeWorkspaceId]);
 
   // --- WebSocket lifecycle ---
 
@@ -101,12 +186,59 @@ function App() {
     }
 
     // block:* and page:title messages are handled by PageEditor
-  }, [activeWorkspaceId, activePageId, userId]);
+  }, [activeWorkspaceId, userId]);
 
   useEffect(() => {
     let cancelled = false;
 
-    async function loadWorkspace() {
+    async function loadWorkspaces() {
+      try {
+        setIsLoading(true);
+        setLoadError(null);
+        const workspaceSummaries = await fetchWorkspaces();
+        if (workspaceSummaries.length === 0) {
+          throw new Error('no workspaces available');
+        }
+        if (cancelled) return;
+
+        setWorkspaces((prev) =>
+          workspaceSummaries.map((workspace) => {
+            const existing = prev.find((ws) => ws.id === workspace.id);
+            return {
+              id: workspace.id,
+              name: workspace.name,
+              pages: existing?.pages ?? [],
+              members: existing?.members ?? [],
+            };
+          }),
+        );
+        setActiveWorkspaceId((current) => {
+          if (workspaceSummaries.some((workspace) => workspace.id === current)) return current;
+          const seeded = workspaceSummaries.find((workspace) => workspace.id === DEFAULT_WORKSPACE_ID);
+          return seeded?.id ?? workspaceSummaries[0].id;
+        });
+      } catch (error) {
+        if (cancelled) return;
+        const message = error instanceof Error ? error.message : 'Failed to load workspaces';
+        setLoadError(message);
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    }
+
+    void loadWorkspaces();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!activeWorkspaceId) return;
+
+    let cancelled = false;
+
+    async function loadPagesForWorkspace() {
       try {
         setIsLoading(true);
         setLoadError(null);
@@ -120,30 +252,25 @@ function App() {
         );
         if (cancelled) return;
 
-        setWorkspaces([{
-          id: activeWorkspaceId,
-          name: DEFAULT_WORKSPACE_NAME,
-          pages: loadedPages,
-          members: [],
-        }]);
-        setActivePageId(loadedPages[0].id);
+        mergeWorkspacePages(activeWorkspaceId, loadedPages);
+        setActivePageId((current) =>
+          loadedPages.some((page) => page.id === current) ? current : loadedPages[0].id,
+        );
       } catch (error) {
         if (cancelled) return;
         const message = error instanceof Error ? error.message : 'Failed to load workspace';
         setLoadError(message);
       } finally {
-        if (!cancelled) {
-          setIsLoading(false);
-        }
+        if (!cancelled) setIsLoading(false);
       }
     }
 
-    void loadWorkspace();
+    void loadPagesForWorkspace();
 
     return () => {
       cancelled = true;
     };
-  }, [activeWorkspaceId]);
+  }, [activeWorkspaceId, mergeWorkspacePages]);
 
   useEffect(() => {
     if (!activePageId) return;
@@ -172,16 +299,23 @@ function App() {
       <Sidebar
         pages={pages}
         activePageId={activePage.id}
-        readOnly
+        readOnly={false}
+        workspacesReadOnly={false}
+        membersReadOnly
+        canAddPages
+        canDeletePages={false}
         onSelectPage={setActivePageId}
-        onAddPage={noop}
+        onAddPage={() => { void handleAddPage(); }}
         onDeletePage={noop}
         workspaces={workspaces}
         activeWorkspaceId={activeWorkspaceId}
-        onSwitchWorkspace={noop}
-        onCreateWorkspace={noop}
-        onRenameWorkspace={noop}
-        onDeleteWorkspace={noop}
+        onSwitchWorkspace={(id) => {
+          setActivePageId('');
+          setActiveWorkspaceId(id);
+        }}
+        onCreateWorkspace={() => { void handleCreateWorkspace(); }}
+        onRenameWorkspace={(id, name) => { void handleRenameWorkspace(id, name); }}
+        onDeleteWorkspace={(id) => { void handleDeleteWorkspace(id); }}
         members={activeWorkspace.members}
         onAddMember={noop}
         onRemoveMember={noop}
