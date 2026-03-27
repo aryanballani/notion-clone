@@ -30,18 +30,20 @@ const CATEGORY_ORDER = ['Basic blocks', 'Lists', 'Advanced'] as const;
 
 interface Props {
   position: { top: number; left: number };
+  query: string;
   onSelect: (type: BlockType, properties?: Record<string, unknown>) => void;
   onClose: () => void;
 }
 
-export default function SlashMenu({ position, onSelect, onClose }: Props) {
-  const [filter, setFilter] = useState('');
+export default function SlashMenu({ position, query, onSelect, onClose }: Props) {
   const [activeIdx, setActiveIdx] = useState(0);
 
   const filtered = MENU_OPTIONS.filter((opt) => {
-    const q = filter.toLowerCase();
+    const q = query.trim().toLowerCase();
     return opt.label.toLowerCase().includes(q) || opt.description.toLowerCase().includes(q);
   });
+
+  const selectedIdx = Math.min(activeIdx, Math.max(filtered.length - 1, 0));
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (e.key === 'Escape') {
@@ -62,26 +64,17 @@ export default function SlashMenu({ position, onSelect, onClose }: Props) {
     if (e.key === 'Enter') {
       e.preventDefault();
       e.stopPropagation();
-      if (filtered[activeIdx]) {
-        onSelect(filtered[activeIdx].type, filtered[activeIdx].properties);
+      if (filtered[selectedIdx]) {
+        onSelect(filtered[selectedIdx].type, filtered[selectedIdx].properties);
       }
       return;
     }
-    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
-      setFilter((prev) => prev + e.key);
-      setActiveIdx(0);
-    }
     if (e.key === 'Backspace') {
-      setFilter((prev) => {
-        if (prev.length === 0) {
-          onClose();
-          return prev;
-        }
-        return prev.slice(0, -1);
-      });
-      setActiveIdx(0);
+      if (query.length === 0) {
+        onClose();
+      }
     }
-  }, [filtered, activeIdx, onSelect, onClose]);
+  }, [filtered, selectedIdx, onSelect, onClose, query.length]);
 
   useEffect(() => {
     document.addEventListener('keydown', handleKeyDown, true);
@@ -112,7 +105,7 @@ export default function SlashMenu({ position, onSelect, onClose }: Props) {
               return (
                 <div
                   key={option.label}
-                  className={`slash-menu-item ${flatIdx === activeIdx ? 'active' : ''}`}
+                  className={`slash-menu-item ${flatIdx === selectedIdx ? 'active' : ''}`}
                   onMouseEnter={() => setActiveIdx(flatIdx)}
                   onClick={() => onSelect(option.type, option.properties)}
                 >

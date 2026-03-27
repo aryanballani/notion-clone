@@ -19,15 +19,32 @@ interface Props {
   onToggleCheck: (id: string) => void;
   onToggleOpen: (id: string) => void;
   onKeyDown: (e: React.KeyboardEvent, block: Block) => void;
-  onSlashMenu: (blockId: string, rect: DOMRect) => void;
+  onSlashMenu: (blockId: string, rect: DOMRect, query: string | null) => void;
   registerRef: (id: string, el: HTMLElement | null) => void;
   onMoveBlock: (id: string, direction: 'up' | 'down') => void;
   onAddBlock: (afterId: string) => void;
+  onDeleteBlock: (id: string) => void;
+  onTransformBlock: (id: string, type: Block['type'], properties?: Record<string, unknown>) => void;
   onReorder?: (sourceId: string, targetId: string, position: 'above' | 'below') => void;
 }
 
-export default function BlockRenderer({ block, blockNumber, onUpdate, onToggleCheck, onToggleOpen, onKeyDown, onSlashMenu, registerRef, onMoveBlock, onAddBlock, onReorder }: Props) {
+const TURN_INTO_OPTIONS: Array<{ label: string; type: Block['type']; properties?: Record<string, unknown> }> = [
+  { label: 'Text', type: 'text' },
+  { label: 'Heading 1', type: 'heading', properties: { level: 1 } },
+  { label: 'Heading 2', type: 'heading', properties: { level: 2 } },
+  { label: 'Heading 3', type: 'heading', properties: { level: 3 } },
+  { label: 'Bullet list', type: 'bullet' },
+  { label: 'Numbered list', type: 'numbered' },
+  { label: 'To-do', type: 'todo', properties: { checked: false } },
+  { label: 'Toggle', type: 'toggle', properties: { open: false } },
+  { label: 'Quote', type: 'quote' },
+  { label: 'Code', type: 'code' },
+  { label: 'Divider', type: 'divider' },
+];
+
+export default function BlockRenderer({ block, blockNumber, onUpdate, onToggleCheck, onToggleOpen, onKeyDown, onSlashMenu, registerRef, onMoveBlock, onAddBlock, onDeleteBlock, onTransformBlock, onReorder }: Props) {
   const [dropPosition, setDropPosition] = useState<'above' | 'below' | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const shared = { block, onUpdate, onKeyDown, onSlashMenu, registerRef };
 
   const renderBlock = () => {
@@ -39,7 +56,18 @@ export default function BlockRenderer({ block, blockNumber, onUpdate, onToggleCh
       case 'todo':
         return <TodoBlock {...shared} onToggleCheck={onToggleCheck} />;
       case 'toggle':
-        return <ToggleBlock {...shared} onToggleCheck={onToggleCheck} onToggleOpen={onToggleOpen} onMoveBlock={onMoveBlock} onAddBlock={onAddBlock} />;
+        return (
+          <ToggleBlock
+            {...shared}
+            onToggleCheck={onToggleCheck}
+            onToggleOpen={onToggleOpen}
+            onMoveBlock={onMoveBlock}
+            onAddBlock={onAddBlock}
+            onDeleteBlock={onDeleteBlock}
+            onTransformBlock={onTransformBlock}
+            onReorder={onReorder}
+          />
+        );
       case 'image':
         return <ImageBlock block={block} />;
       case 'page':
@@ -109,6 +137,17 @@ export default function BlockRenderer({ block, blockNumber, onUpdate, onToggleCh
       >
         +
       </button>
+      <button
+        className="block-menu-btn"
+        onClick={(e) => {
+          e.stopPropagation();
+          setMenuOpen((open) => !open);
+        }}
+        tabIndex={-1}
+        aria-label="Open block menu"
+      >
+        ⋮
+      </button>
       <div
         className="block-drag-handle"
         draggable
@@ -120,8 +159,69 @@ export default function BlockRenderer({ block, blockNumber, onUpdate, onToggleCh
         tabIndex={-1}
         aria-label="Drag to reorder"
       >
-        &#x2807;
+        ⋮⋮
       </div>
+      {menuOpen && (
+        <div
+          className="block-menu"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            className="block-menu-item"
+            onClick={() => {
+              onAddBlock(block.id);
+              setMenuOpen(false);
+            }}
+          >
+            Add block below
+          </button>
+          <button
+            type="button"
+            className="block-menu-item"
+            onClick={() => {
+              onMoveBlock(block.id, 'up');
+              setMenuOpen(false);
+            }}
+          >
+            Move up
+          </button>
+          <button
+            type="button"
+            className="block-menu-item"
+            onClick={() => {
+              onMoveBlock(block.id, 'down');
+              setMenuOpen(false);
+            }}
+          >
+            Move down
+          </button>
+          <div className="block-menu-section-label">Turn into</div>
+          {TURN_INTO_OPTIONS.map((option) => (
+            <button
+              key={option.label}
+              type="button"
+              className="block-menu-item"
+              onClick={() => {
+                onTransformBlock(block.id, option.type, option.properties);
+                setMenuOpen(false);
+              }}
+            >
+              {option.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="block-menu-item block-menu-item-danger"
+            onClick={() => {
+              onDeleteBlock(block.id);
+              setMenuOpen(false);
+            }}
+          >
+            Delete
+          </button>
+        </div>
+      )}
       {renderBlock()}
     </div>
   );

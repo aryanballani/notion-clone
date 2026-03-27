@@ -22,7 +22,7 @@
 
 .block-drag-handle {
   position: absolute;
-  left: -24px;
+  left: -20px;
   top: 50%;
   transform: translateY(-50%);
   opacity: 0;
@@ -31,6 +31,23 @@
   font-size: 16px;
   user-select: none;
   padding: 2px;
+  transition: opacity 0.15s;
+}
+
+.block-menu-btn {
+  position: absolute;
+  left: -32px;
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--color-text-light);
+  font-size: 14px;
+  padding: 2px 4px;
+  line-height: 1;
+  border-radius: 3px;
   transition: opacity 0.15s;
 }
 
@@ -58,8 +75,58 @@
 }
 
 .block-wrapper:hover .block-drag-handle,
+.block-wrapper:hover .block-menu-btn,
 .block-wrapper:hover .block-add-btn {
   opacity: 1;
+}
+
+.block-menu-btn:hover,
+.block-menu-btn:focus-visible {
+  background: var(--color-bg-hover);
+  color: var(--color-text);
+  opacity: 1;
+}
+
+.block-menu {
+  position: absolute;
+  top: calc(50% + 16px);
+  left: -32px;
+  z-index: 20;
+  min-width: 180px;
+  padding: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-bg);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+}
+
+.block-menu-section-label {
+  padding: 8px 10px 4px;
+  font-size: 11px;
+  color: var(--color-text-light);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.block-menu-item {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  text-align: left;
+  font-size: 14px;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.block-menu-item:hover {
+  background: var(--color-bg-hover);
+}
+
+.block-menu-item-danger {
+  color: #c53030;
 }
 
 /* Editable content shared styles */

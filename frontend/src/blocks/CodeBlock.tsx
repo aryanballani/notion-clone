@@ -22,7 +22,7 @@ interface Props {
   block: Block;
   onUpdate: (id: string, content: string) => void;
   onKeyDown: (e: React.KeyboardEvent, block: Block) => void;
-  onSlashMenu: (blockId: string, rect: DOMRect) => void;
+  onSlashMenu: (blockId: string, rect: DOMRect, query: string | null) => void;
   registerRef: (id: string, el: HTMLElement | null) => void;
 }
 
@@ -41,10 +41,7 @@ export default function CodeBlock({ block, onUpdate, onKeyDown, onSlashMenu, reg
   const handleInput = (e: React.FormEvent<HTMLElement>) => {
     const text = e.currentTarget.textContent ?? '';
     onUpdate(block.id, text);
-    if (text === '/') {
-      const rect = e.currentTarget.getBoundingClientRect();
-      onSlashMenu(block.id, rect);
-    }
+    onSlashMenu(block.id, e.currentTarget.getBoundingClientRect(), text.startsWith('/') ? text.slice(1) : null);
   };
 
   const handleCopy = () => {

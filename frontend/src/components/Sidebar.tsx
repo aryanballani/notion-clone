@@ -93,15 +93,17 @@ export default function Sidebar({
             {!collapsed && (
               <>
                 <span className="sidebar-page-title">{page.title || 'Untitled'}</span>
-                <button
-                  className="sidebar-page-menu-btn"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setMenuPageId(menuPageId === page.id ? null : page.id);
-                  }}
-                >
-                  {'\u22EF'}
-                </button>
+                {canDeletePages && (
+                  <button
+                    className="sidebar-page-menu-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMenuPageId(menuPageId === page.id ? null : page.id);
+                    }}
+                  >
+                    {'\u22EF'}
+                  </button>
+                )}
               </>
             )}
             {canDeletePages && menuPageId === page.id && (

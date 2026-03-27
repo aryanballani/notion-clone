@@ -6,6 +6,7 @@ import { ws } from './services/websocket';
 import {
   createPage,
   createWorkspace,
+  deletePage,
   deleteWorkspace,
   fetchPage,
   fetchPages,
@@ -80,6 +81,30 @@ function App() {
     }
   }, [activeWorkspaceId]);
 
+  const handleDeletePage = useCallback(async (pageId: string) => {
+    try {
+      await deletePage(activeWorkspaceId, pageId);
+      setWorkspaces((prev) =>
+        prev.map((ws) => {
+          if (ws.id !== activeWorkspaceId) {
+            return ws;
+          }
+
+          const nextPages = ws.pages.filter((page) => page.id !== pageId);
+          if (activePageId === pageId) {
+            setActivePageId(nextPages[0]?.id ?? '');
+          }
+
+          return { ...ws, pages: nextPages };
+        }),
+      );
+      setLoadError(null);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to delete page';
+      setLoadError(message);
+    }
+  }, [activePageId, activeWorkspaceId]);
+
   const handleCreateWorkspace = useCallback(async () => {
     try {
       const created = await createWorkspace();
@@ -88,6 +113,7 @@ function App() {
         {
           id: created.workspace.id,
           name: created.workspace.name,
+          shardIndex: created.workspace.shardIndex,
           pages: [created.page],
           members: [],
         },
@@ -106,7 +132,7 @@ function App() {
       const renamed = await renameWorkspace(workspaceId, name);
       setWorkspaces((prev) =>
         prev.map((ws) =>
-          ws.id === workspaceId ? { ...ws, name: renamed.name } : ws,
+          ws.id === workspaceId ? { ...ws, name: renamed.name, shardIndex: renamed.shardIndex ?? ws.shardIndex } : ws,
         ),
       );
     } catch (error) {
@@ -207,6 +233,7 @@ function App() {
             return {
               id: workspace.id,
               name: workspace.name,
+              shardIndex: workspace.shardIndex ?? existing?.shardIndex,
               pages: existing?.pages ?? [],
               members: existing?.members ?? [],
             };
@@ -282,6 +309,25 @@ function App() {
     };
   }, [activeWorkspaceId, activePageId, handleServerMessage, userId]);
 
+  useEffect(() => {
+    const reconnectIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        ws.ensureConnected();
+      }
+    };
+
+    const reconnectOnFocus = () => {
+      ws.ensureConnected();
+    };
+
+    document.addEventListener('visibilitychange', reconnectIfVisible);
+    window.addEventListener('focus', reconnectOnFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', reconnectIfVisible);
+      window.removeEventListener('focus', reconnectOnFocus);
+    };
+  }, []);
+
   if (isLoading) {
     return <div className="app-status">Loading workspace...</div>;
   }
@@ -303,10 +349,10 @@ function App() {
         workspacesReadOnly={false}
         membersReadOnly
         canAddPages
-        canDeletePages={false}
+        canDeletePages={pages.length > 1}
         onSelectPage={setActivePageId}
         onAddPage={() => { void handleAddPage(); }}
-        onDeletePage={noop}
+        onDeletePage={(id) => { void handleDeletePage(id); }}
         workspaces={workspaces}
         activeWorkspaceId={activeWorkspaceId}
         onSwitchWorkspace={(id) => {

@@ -27,10 +27,12 @@ class WebSocketClient {
   private reconnectAttempt = 0;
   private currentUrl: string | null = null;
   private intentionalClose = false;
+  private currentArgs: { workspaceId: string; pageId: string; userId?: string } | null = null;
 
   connect(workspaceId: string, pageId: string, userId?: string) {
     this.disconnect();
     this.intentionalClose = false;
+    this.currentArgs = { workspaceId, pageId, userId };
     const params = new URLSearchParams({ workspace: workspaceId, page: pageId });
     if (userId) {
       params.set('userId', userId);
@@ -43,10 +45,30 @@ class WebSocketClient {
     this.intentionalClose = true;
     this.clearReconnect();
     this.currentUrl = null;
+    this.currentArgs = null;
     this.sendBuffer = [];
     const ws = this.ws;
     this.ws = null;
     ws?.close();
+  }
+
+  ensureConnected() {
+    if (!this.currentArgs) return;
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    this.intentionalClose = false;
+    if (!this.currentUrl) {
+      const params = new URLSearchParams({
+        workspace: this.currentArgs.workspaceId,
+        page: this.currentArgs.pageId,
+      });
+      if (this.currentArgs.userId) {
+        params.set('userId', this.currentArgs.userId);
+      }
+      this.currentUrl = `${WS_BASE}/ws?${params.toString()}`;
+    }
+    this.open();
   }
 
   send(message: ClientMessage) {

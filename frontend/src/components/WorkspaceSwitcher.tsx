@@ -70,7 +70,14 @@ export default function WorkspaceSwitcher({
           setOpen(true);
         }}
       >
-        {collapsed ? (activeWorkspace?.name[0] ?? 'W') : (activeWorkspace?.name ?? 'Workspace')}
+        {collapsed ? (activeWorkspace?.name[0] ?? 'W') : (
+          <>
+            <span className="workspace-trigger-name">{activeWorkspace?.name ?? 'Workspace'}</span>
+            {typeof activeWorkspace?.shardIndex === 'number' && (
+              <span className="workspace-shard-badge">{`Shard ${activeWorkspace.shardIndex}`}</span>
+            )}
+          </>
+        )}
         {!collapsed && <span className="workspace-switcher-chevron">{open ? '\u25B2' : '\u25BC'}</span>}
       </button>
 
@@ -99,12 +106,15 @@ export default function WorkspaceSwitcher({
                       onClick={(e) => e.stopPropagation()}
                     />
                   ) : (
-                    <span
-                      className="workspace-item-name"
+                    <div
+                      className="workspace-item-main"
                       onClick={() => { onSwitch(ws.id); closeDropdown(); }}
                     >
-                      {ws.name}
-                    </span>
+                      <span className="workspace-item-name">{ws.name}</span>
+                      {typeof ws.shardIndex === 'number' && (
+                        <span className="workspace-shard-badge">{`Shard ${ws.shardIndex}`}</span>
+                      )}
+                    </div>
                   )}
                   <button
                     className="workspace-item-menu-btn"

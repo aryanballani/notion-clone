@@ -1,5 +1,6 @@
 import type { Block } from '../types/block';
 import BlockRenderer from '../components/BlockRenderer';
+import EditableBlock from './EditableBlock';
 
 interface Props {
   block: Block;
@@ -7,23 +8,17 @@ interface Props {
   onToggleCheck: (id: string) => void;
   onToggleOpen: (id: string) => void;
   onKeyDown: (e: React.KeyboardEvent, block: Block) => void;
-  onSlashMenu: (blockId: string, rect: DOMRect) => void;
+  onSlashMenu: (blockId: string, rect: DOMRect, query: string | null) => void;
   registerRef: (id: string, el: HTMLElement | null) => void;
   onMoveBlock: (id: string, direction: 'up' | 'down') => void;
   onAddBlock: (afterId: string) => void;
+  onDeleteBlock: (id: string) => void;
+  onTransformBlock: (id: string, type: Block['type'], properties?: Record<string, unknown>) => void;
+  onReorder?: (sourceId: string, targetId: string, position: 'above' | 'below') => void;
 }
 
-export default function ToggleBlock({ block, onUpdate, onToggleCheck, onToggleOpen, onKeyDown, onSlashMenu, registerRef, onMoveBlock, onAddBlock }: Props) {
+export default function ToggleBlock({ block, onUpdate, onToggleCheck, onToggleOpen, onKeyDown, onSlashMenu, registerRef, onMoveBlock, onAddBlock, onDeleteBlock, onTransformBlock, onReorder }: Props) {
   const open = (block.properties.open as boolean) ?? false;
-
-  const handleInput = (e: React.FormEvent<HTMLDivElement>) => {
-    const text = e.currentTarget.textContent ?? '';
-    onUpdate(block.id, text);
-    if (text === '/') {
-      const rect = e.currentTarget.getBoundingClientRect();
-      onSlashMenu(block.id, rect);
-    }
-  };
 
   return (
     <div className="block-toggle">
@@ -35,18 +30,15 @@ export default function ToggleBlock({ block, onUpdate, onToggleCheck, onToggleOp
         >
           &#9654;
         </button>
-        <div
-          ref={(el) => registerRef(block.id, el)}
+        <EditableBlock
+          block={block}
           className="block-content block-toggle-text"
-          contentEditable
-          suppressContentEditableWarning
-          data-block-id={block.id}
-          onInput={handleInput}
-          onKeyDown={(e) => onKeyDown(e, block)}
-          data-placeholder="Toggle"
-        >
-          {block.content}
-        </div>
+          placeholder="Toggle"
+          onUpdate={onUpdate}
+          onKeyDown={onKeyDown}
+          onSlashMenu={onSlashMenu}
+          registerRef={registerRef}
+        />
       </div>
       {block.children.length > 0 && (
         <div className={`block-toggle-children-grid ${open ? 'open' : ''}`}>
@@ -63,6 +55,9 @@ export default function ToggleBlock({ block, onUpdate, onToggleCheck, onToggleOp
                 registerRef={registerRef}
                 onMoveBlock={onMoveBlock}
                 onAddBlock={onAddBlock}
+                onDeleteBlock={onDeleteBlock}
+                onTransformBlock={onTransformBlock}
+                onReorder={onReorder}
               />
             ))}
           </div>

@@ -64,6 +64,7 @@ func RegisterRoutes(router *gin.Engine, shardRouter *db.ShardRouter, hubMgr *hub
 	v1.GET("/workspaces/:workspaceID/pages", h.listPages)
 	v1.GET("/workspaces/:workspaceID/pages/:pageID", h.getPage)
 	v1.POST("/workspaces/:workspaceID/pages", h.createPage)
+	v1.DELETE("/workspaces/:workspaceID/pages/:pageID", h.deletePage)
 
 	router.GET("/ws", h.serveWS)
 }
@@ -138,6 +139,25 @@ func (h *Handler) createPage(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"page": page})
 }
 
+func (h *Handler) deletePage(c *gin.Context) {
+	store, err := h.router.StoreForWorkspace(c.Param("workspaceID"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace id"})
+		return
+	}
+
+	if err := store.DeletePage(c.Request.Context(), c.Param("workspaceID"), c.Param("pageID")); err != nil {
+		if errors.Is(err, db.ErrNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "page not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.Status(http.StatusNoContent)
+}
+
 func (h *Handler) createWorkspace(c *gin.Context) {
 	var req createWorkspaceRequest
 	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
@@ -163,6 +183,12 @@ func (h *Handler) createWorkspace(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	shardIndex, err := h.router.ShardIndexForWorkspace(workspaceID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	workspace.ShardIndex = shardIndex
 	c.JSON(http.StatusCreated, gin.H{"workspace": workspace, "page": page})
 }
 

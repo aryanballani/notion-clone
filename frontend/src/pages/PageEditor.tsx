@@ -24,6 +24,7 @@ interface Props {
 interface SlashMenuState {
   blockId: string;
   position: { top: number; left: number };
+  query: string;
 }
 
 export default function PageEditor({ page, onPageChange, userId }: Props) {
@@ -119,7 +120,7 @@ export default function PageEditor({ page, onPageChange, userId }: Props) {
           el.focus();
           el.textContent = '/';
           const rect = el.getBoundingClientRect();
-          setSlashMenu({ blockId: id, position: { top: rect.bottom + 4, left: rect.left } });
+          setSlashMenu({ blockId: id, position: { top: rect.bottom + 4, left: rect.left }, query: '' });
         });
       }
     } else {
@@ -254,25 +255,48 @@ export default function PageEditor({ page, onPageChange, userId }: Props) {
     sendMutation((hlc) => ({ type: 'block:move', blockId: sourceId, targetId, position, hlc }), [`block:${sourceId}`]);
   }, [page, onPageChange, saveForUndo, sendMutation]);
 
+  const handleDeleteBlock = useCallback((blockId: string) => {
+    saveForUndo();
+    if (page.blocks.length === 1 && page.blocks[0]?.id === blockId) {
+      onPageChange({
+        ...page,
+        blocks: transformBlock(updateBlockContent(page.blocks, blockId, ''), blockId, 'text', {}),
+      });
+      sendMutation((hlc) => ({ type: 'block:update', blockId, content: '', hlc }), [`block:${blockId}`]);
+      sendMutation((hlc) => ({ type: 'block:transform', blockId, blockType: 'text', properties: {}, hlc }), [`block:${blockId}`]);
+      return;
+    }
+    onPageChange({ ...page, blocks: removeBlock(page.blocks, blockId) });
+    sendMutation((hlc) => ({ type: 'block:delete', blockId, hlc }), [`block:${blockId}`]);
+  }, [page, onPageChange, saveForUndo, sendMutation]);
+
+  const handleTransformBlock = useCallback((blockId: string, type: Block['type'], properties?: Record<string, unknown>) => {
+    saveForUndo();
+    onPageChange({ ...page, blocks: transformBlock(page.blocks, blockId, type, properties) });
+    sendMutation((hlc) => ({ type: 'block:transform', blockId, blockType: type, properties: properties ?? {}, hlc }), [`block:${blockId}`]);
+    requestAnimationFrame(() => focusBlock(blockId, true));
+  }, [page, onPageChange, saveForUndo, sendMutation, focusBlock]);
+
   const handleKeyDown = useBlockKeyboard({
     page, onPageChange, blockRefs, focusBlock, focusBlockAtOffset,
     handleMoveBlock, saveForUndo, undo, redo, sendMutation,
   });
 
-  const handleSlashMenu = useCallback((blockId: string, rect: DOMRect) => {
-    setSlashMenu({ blockId, position: { top: rect.bottom + 4, left: rect.left } });
+  const handleSlashMenu = useCallback((blockId: string, rect: DOMRect, query: string | null) => {
+    if (query === null) {
+      setSlashMenu((current) => (current?.blockId === blockId ? null : current));
+      return;
+    }
+    setSlashMenu({ blockId, position: { top: rect.bottom + 4, left: rect.left }, query });
   }, []);
 
   const handleSlashSelect = useCallback((blockId: string, type: Block['type'], properties?: Record<string, unknown>) => {
     setSlashMenu(null);
     saveForUndo();
-    const el = blockRefs.current.get(blockId);
-    if (el) {
-      const text = el.textContent ?? '';
-      el.textContent = text.startsWith('/') ? text.slice(1).trimStart() : text;
-    }
-    onPageChange({ ...page, blocks: transformBlock(page.blocks, blockId, type, properties) });
+    const newBlocks = transformBlock(updateBlockContent(page.blocks, blockId, ''), blockId, type, properties);
+    onPageChange({ ...page, blocks: newBlocks });
     requestAnimationFrame(() => focusBlock(blockId, true));
+    sendMutation((hlc) => ({ type: 'block:update', blockId, content: '', hlc }), [`block:${blockId}`]);
     sendMutation((hlc) => ({ type: 'block:transform', blockId, blockType: type, properties: properties ?? {}, hlc }), [`block:${blockId}`]);
   }, [page, onPageChange, focusBlock, saveForUndo, sendMutation]);
 
@@ -349,18 +373,25 @@ export default function PageEditor({ page, onPageChange, userId }: Props) {
             registerRef={registerRef}
             onMoveBlock={handleMoveBlock}
             onAddBlock={handleAddBlock}
+            onDeleteBlock={handleDeleteBlock}
+            onTransformBlock={handleTransformBlock}
             onReorder={handleReorder}
           />
         ))}
       </div>
       {isEmptyPage && (
-        <div className="empty-page-hint">
-          Press Enter to start writing, or type / for commands
-        </div>
+        <button
+          type="button"
+          className="empty-page-hint"
+          onClick={() => focusBlock(page.blocks[0].id)}
+        >
+          Click here to start writing, or type / for commands
+        </button>
       )}
       {slashMenu && (
         <SlashMenu
           position={slashMenu.position}
+          query={slashMenu.query}
           onSelect={(type, properties) => handleSlashSelect(slashMenu.blockId, type, properties)}
           onClose={() => setSlashMenu(null)}
         />

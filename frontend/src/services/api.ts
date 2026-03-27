@@ -9,6 +9,7 @@ export interface PageSummary {
 export interface WorkspaceSummary {
   id: string;
   name: string;
+  shardIndex?: number;
 }
 
 function getApiBase(): string {
@@ -70,6 +71,15 @@ export async function createPage(workspaceId: string, title = 'Untitled'): Promi
 
   const payload = await response.json() as { page: Page };
   return payload.page;
+}
+
+export async function deletePage(workspaceId: string, pageId: string): Promise<void> {
+  const response = await fetch(`${API_BASE}/v1/workspaces/${workspaceId}/pages/${pageId}`, {
+    method: 'DELETE',
+  });
+  if (!response.ok) {
+    throw new Error(`failed to delete page: ${response.status}`);
+  }
 }
 
 export async function createWorkspace(name = 'Untitled Workspace'): Promise<{ workspace: WorkspaceSummary; page: Page }> {

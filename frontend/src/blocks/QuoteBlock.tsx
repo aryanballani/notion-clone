@@ -1,37 +1,26 @@
 import type { Block } from '../types/block';
+import EditableBlock from './EditableBlock';
 
 interface Props {
   block: Block;
   onUpdate: (id: string, content: string) => void;
   onKeyDown: (e: React.KeyboardEvent, block: Block) => void;
-  onSlashMenu: (blockId: string, rect: DOMRect) => void;
+  onSlashMenu: (blockId: string, rect: DOMRect, query: string | null) => void;
   registerRef: (id: string, el: HTMLElement | null) => void;
 }
 
 export default function QuoteBlock({ block, onUpdate, onKeyDown, onSlashMenu, registerRef }: Props) {
-  const handleInput = (e: React.FormEvent<HTMLDivElement>) => {
-    const text = e.currentTarget.textContent ?? '';
-    onUpdate(block.id, text);
-    if (text === '/') {
-      const rect = e.currentTarget.getBoundingClientRect();
-      onSlashMenu(block.id, rect);
-    }
-  };
-
   return (
     <div className="block-quote">
-      <div
-        ref={(el) => registerRef(block.id, el)}
+      <EditableBlock
+        block={block}
         className="block-content block-quote-text"
-        contentEditable
-        suppressContentEditableWarning
-        data-block-id={block.id}
-        onInput={handleInput}
-        onKeyDown={(e) => onKeyDown(e, block)}
-        data-placeholder="Quote"
-      >
-        {block.content}
-      </div>
+        placeholder="Quote"
+        onUpdate={onUpdate}
+        onKeyDown={onKeyDown}
+        onSlashMenu={onSlashMenu}
+        registerRef={registerRef}
+      />
     </div>
   );
 }

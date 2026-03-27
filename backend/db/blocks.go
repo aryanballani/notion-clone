@@ -32,8 +32,9 @@ type PageSummary struct {
 }
 
 type WorkspaceSummary struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	ShardIndex int    `json:"shardIndex,omitempty"`
 }
 
 type blockRecord struct {
@@ -298,6 +299,38 @@ func (s *Store) DeleteWorkspace(ctx context.Context, workspaceID string) error {
 		DELETE FROM workspaces
 		WHERE workspace_id = $1
 	`, workspaceID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) DeletePage(ctx context.Context, workspaceID, pageID string) error {
+	tag, err := s.pool.Exec(ctx, `
+		WITH RECURSIVE tree AS (
+			SELECT block_id
+			FROM blocks
+			WHERE workspace_id = $1
+			  AND block_id = $2
+			  AND type = 'page'
+			  AND is_deleted = FALSE
+			UNION ALL
+			SELECT b.block_id
+			FROM blocks b
+			JOIN tree t ON b.parent_id = t.block_id
+			WHERE b.workspace_id = $1
+			  AND b.is_deleted = FALSE
+		)
+		UPDATE blocks
+		SET is_deleted = TRUE,
+		    updated_at = NOW()
+		WHERE workspace_id = $1
+		  AND block_id IN (SELECT block_id FROM tree)
+		  AND is_deleted = FALSE
+	`, workspaceID, pageID)
 	if err != nil {
 		return err
 	}

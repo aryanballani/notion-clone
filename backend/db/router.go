@@ -52,6 +52,13 @@ func (r *ShardRouter) ListWorkspaces(ctx context.Context) ([]WorkspaceSummary, e
 		if err != nil {
 			return nil, err
 		}
+		for index := range shardWorkspaces {
+			shardIndex, err := r.ShardIndexForWorkspace(shardWorkspaces[index].ID)
+			if err != nil {
+				return nil, err
+			}
+			shardWorkspaces[index].ShardIndex = shardIndex
+		}
 		workspaces = append(workspaces, shardWorkspaces...)
 	}
 

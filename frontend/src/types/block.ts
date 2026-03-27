@@ -37,6 +37,7 @@ export interface Member {
 export interface Workspace {
   id: string;
   name: string;
+  shardIndex?: number;
   pages: Page[];
   members: Member[];
 }
