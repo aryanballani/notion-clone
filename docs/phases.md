@@ -2,31 +2,38 @@
 
 ## Phase 1: Walking Skeleton
 
-**Goal:** Lock the distributed core: HLC-tagged optimistic updates, Redis-backed cross-server fan-out, PostgreSQL fencing tokens, and workspace-scoped block CRUD.
+**Goal:** Lock the collaborative core on a single deployed slice: HLC-tagged optimistic updates, PostgreSQL fencing tokens, workspace-scoped block CRUD, and single-node WebSocket sync.
 
-**Status:** Go/Gin on EC2 behind ALB, Redis/ElastiCache for Pub/Sub, PostgreSQL on EC2, text-first editor surface.
+**Status:** One web EC2, one PostgreSQL EC2, React frontend + Go/Gin backend deployed, text-first editor surface.
 
 ### Tasks
 - DB schema deployed
 - Basic block CRUD (text only)
 - WebSocket handshake and broadcast
 - HLC synchronization between clients
-- Redis Pub/Sub functional
+- Single-node collaboration functional
 
 ## Phase 2: Multi Server, Text Only
 
+**Status:** Two web EC2s, two PostgreSQL EC2s, shard routing by `workspace_id`, ALB entrypoint active, text-first collaboration still limited to single-node fan-out semantics.
+
 ### Tasks
-- Add new EC2 instances
-- Connect EC2s to ALB with round robin
-- Sharding:
-  - Add new EC2s + PostgreSQL instances
-  - Implement `hash(workspace_id) % num_shards` routing
-- Write Redis Lua script (atomic CAS)
-- Testing multi-node convergence
+- Add one more web EC2
+- Add one more PostgreSQL EC2
+- Implement `hash(workspace_id) % num_shards` routing in backend
+- Make workspace create/list work across multiple shards
+- Deploy the same app to both web nodes
+- Add ALB in front of both web nodes
+- Document the limitation without Redis fan-out
+
+### Current Phase 2 Entrypoint
+- `http://resolution-web-alb-55495280.us-east-2.elb.amazonaws.com/`
 
 ## Phase 3: Multi Server, Text + Code + Images
 
 ### Tasks
+- Add Redis / ElastiCache pub-sub for cross-node WebSocket fan-out
+- Add Redis Lua CAS if Redis becomes the admission-control layer
 - Configure S3 bucket
   - Go endpoint for presigned URL generation
 - SQS + Lambda:

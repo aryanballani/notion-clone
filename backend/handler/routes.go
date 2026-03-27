@@ -26,7 +26,7 @@ const (
 )
 
 type Handler struct {
-	store    *db.Store
+	router   *db.ShardRouter
 	hubMgr   *hub.Manager
 	upgrader websocket.Upgrader
 }
@@ -43,9 +43,9 @@ type renameWorkspaceRequest struct {
 	Name string `json:"name"`
 }
 
-func RegisterRoutes(router *gin.Engine, store *db.Store, hubMgr *hub.Manager) {
+func RegisterRoutes(router *gin.Engine, shardRouter *db.ShardRouter, hubMgr *hub.Manager) {
 	h := &Handler{
-		store:  store,
+		router: shardRouter,
 		hubMgr: hubMgr,
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  1024,
@@ -69,7 +69,13 @@ func RegisterRoutes(router *gin.Engine, store *db.Store, hubMgr *hub.Manager) {
 }
 
 func (h *Handler) listPages(c *gin.Context) {
-	pages, err := h.store.ListPages(c.Request.Context(), c.Param("workspaceID"))
+	store, err := h.router.StoreForWorkspace(c.Param("workspaceID"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace id"})
+		return
+	}
+
+	pages, err := store.ListPages(c.Request.Context(), c.Param("workspaceID"))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -78,7 +84,7 @@ func (h *Handler) listPages(c *gin.Context) {
 }
 
 func (h *Handler) listWorkspaces(c *gin.Context) {
-	workspaces, err := h.store.ListWorkspaces(c.Request.Context())
+	workspaces, err := h.router.ListWorkspaces(c.Request.Context())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -87,7 +93,13 @@ func (h *Handler) listWorkspaces(c *gin.Context) {
 }
 
 func (h *Handler) getPage(c *gin.Context) {
-	page, err := h.store.GetPage(c.Request.Context(), c.Param("workspaceID"), c.Param("pageID"))
+	store, err := h.router.StoreForWorkspace(c.Param("workspaceID"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace id"})
+		return
+	}
+
+	page, err := store.GetPage(c.Request.Context(), c.Param("workspaceID"), c.Param("pageID"))
 	if err != nil {
 		if errors.Is(err, db.ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "page not found"})
@@ -106,7 +118,13 @@ func (h *Handler) createPage(c *gin.Context) {
 		return
 	}
 
-	page, err := h.store.CreatePage(
+	store, err := h.router.StoreForWorkspace(c.Param("workspaceID"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace id"})
+		return
+	}
+
+	page, err := store.CreatePage(
 		c.Request.Context(),
 		c.Param("workspaceID"),
 		uuid.NewString(),
@@ -127,9 +145,16 @@ func (h *Handler) createWorkspace(c *gin.Context) {
 		return
 	}
 
-	workspace, page, err := h.store.CreateWorkspace(
+	workspaceID := uuid.NewString()
+	store, err := h.router.StoreForWorkspace(workspaceID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	workspace, page, err := store.CreateWorkspace(
 		c.Request.Context(),
-		uuid.NewString(),
+		workspaceID,
 		req.Name,
 		uuid.NewString(),
 		uuid.NewString(),
@@ -151,7 +176,13 @@ func (h *Handler) renameWorkspace(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "name is required"})
 		return
 	}
-	if err := h.store.RenameWorkspace(c.Request.Context(), c.Param("workspaceID"), req.Name); err != nil {
+	store, err := h.router.StoreForWorkspace(c.Param("workspaceID"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace id"})
+		return
+	}
+
+	if err := store.RenameWorkspace(c.Request.Context(), c.Param("workspaceID"), req.Name); err != nil {
 		if errors.Is(err, db.ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "workspace not found"})
 			return
@@ -163,7 +194,13 @@ func (h *Handler) renameWorkspace(c *gin.Context) {
 }
 
 func (h *Handler) deleteWorkspace(c *gin.Context) {
-	if err := h.store.DeleteWorkspace(c.Request.Context(), c.Param("workspaceID")); err != nil {
+	store, err := h.router.StoreForWorkspace(c.Param("workspaceID"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace id"})
+		return
+	}
+
+	if err := store.DeleteWorkspace(c.Request.Context(), c.Param("workspaceID")); err != nil {
 		if errors.Is(err, db.ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "workspace not found"})
 			return
@@ -183,7 +220,13 @@ func (h *Handler) serveWS(c *gin.Context) {
 		return
 	}
 
-	page, err := h.store.GetPage(c.Request.Context(), workspaceID, pageID)
+	store, err := h.router.StoreForWorkspace(workspaceID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid workspace id"})
+		return
+	}
+
+	page, err := store.GetPage(c.Request.Context(), workspaceID, pageID)
 	if err != nil {
 		if errors.Is(err, db.ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "page not found"})
@@ -228,10 +271,10 @@ func (h *Handler) serveWS(c *gin.Context) {
 		log.Printf("broadcast join: %v", err)
 	}
 
-	h.readPump(conn, pageHub, client, workspaceID, pageID)
+	h.readPump(conn, pageHub, client, store, workspaceID, pageID)
 }
 
-func (h *Handler) readPump(conn *websocket.Conn, pageHub *hub.Hub, client *hub.Client, workspaceID, pageID string) {
+func (h *Handler) readPump(conn *websocket.Conn, pageHub *hub.Hub, client *hub.Client, store *db.Store, workspaceID, pageID string) {
 	defer func() {
 		_ = pageHub.BroadcastJSON(client, model.UserLeaveMessage{
 			Type:   "user:leave",
@@ -253,9 +296,9 @@ func (h *Handler) readPump(conn *websocket.Conn, pageHub *hub.Hub, client *hub.C
 			break
 		}
 
-		if err := h.store.ApplyMessage(context.Background(), workspaceID, pageID, raw); err != nil {
+		if err := store.ApplyMessage(context.Background(), workspaceID, pageID, raw); err != nil {
 			if errors.Is(err, db.ErrStaleWrite) {
-				page, pageErr := h.store.GetPage(context.Background(), workspaceID, pageID)
+				page, pageErr := store.GetPage(context.Background(), workspaceID, pageID)
 				if pageErr != nil {
 					log.Printf("reload page after stale write: %v", pageErr)
 					continue

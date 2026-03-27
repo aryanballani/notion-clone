@@ -11,7 +11,20 @@ export interface WorkspaceSummary {
   name: string;
 }
 
-const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:8080';
+function getApiBase(): string {
+  const configured = import.meta.env.VITE_API_URL;
+  if (configured) {
+    return configured;
+  }
+
+  if (typeof window !== 'undefined') {
+    return window.location.origin;
+  }
+
+  return 'http://localhost:8080';
+}
+
+const API_BASE = getApiBase();
 
 export async function fetchWorkspaces(): Promise<WorkspaceSummary[]> {
   const response = await fetch(`${API_BASE}/v1/workspaces`);

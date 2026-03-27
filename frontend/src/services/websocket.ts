@@ -2,7 +2,21 @@ import type { ClientMessage, ServerMessage } from '../types/messages';
 
 type MessageListener = (msg: ServerMessage) => void;
 
-const WS_BASE = import.meta.env.VITE_WS_URL ?? 'ws://localhost:8080';
+function getWebSocketBase(): string {
+  const configured = import.meta.env.VITE_WS_URL;
+  if (configured) {
+    return configured;
+  }
+
+  if (typeof window !== 'undefined') {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${protocol}//${window.location.host}`;
+  }
+
+  return 'ws://localhost:8080';
+}
+
+const WS_BASE = getWebSocketBase();
 const MAX_RECONNECT_DELAY = 30_000;
 
 class WebSocketClient {
